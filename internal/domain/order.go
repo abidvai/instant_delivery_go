@@ -1,0 +1,88 @@
+package domain
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Order struct {
+	ID              uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	CustomerID      uuid.UUID `gorm:"type:uuid;not null" json:"customer_id"`
+	PickupAddressID *uuid.UUID `gorm:"type:uuid" json:"pickup_address_id"`
+	DropAddressID   *uuid.UUID `gorm:"type:uuid" json:"drop_address_id"`
+	PickupLat       float64   `gorm:"not null" json:"pickup_lat"`
+	PickupLng       float64   `gorm:"not null" json:"pickup_lng"`
+	DropLat         float64   `gorm:"not null" json:"drop_lat"`
+	DropLng         float64   `gorm:"not null" json:"drop_lng"`
+	ParcelType      string    `gorm:"type:varchar" json:"parcel_type"`
+	Weight          float64   `json:"weight"`
+	Description     string    `gorm:"type:text" json:"description"`
+	PaymentMethod   string    `gorm:"type:varchar;not null" json:"payment_method"`
+	Status          string    `gorm:"type:varchar;default:'OPEN'" json:"status"`
+	DistanceKm      float64   `json:"distance_km"`
+	Price           float64   `gorm:"type:decimal(10,2)" json:"price"`
+	SurgeMultiplier float64   `gorm:"type:decimal(5,2);default:1.0" json:"surge_multiplier"`
+	SurgeZoneID     *uuid.UUID `gorm:"type:uuid" json:"surge_zone_id"`
+	PromoID         *uuid.UUID `gorm:"type:uuid" json:"promo_id"`
+	DiscountAmount  float64   `gorm:"type:decimal(10,2);default:0" json:"discount_amount"`
+	FinalPrice      float64   `gorm:"type:decimal(10,2)" json:"final_price"`
+	CreatedAt       time.Time `gorm:"autoCreateTime" json:"created_at"`
+	UpdatedAt       time.Time `gorm:"autoUpdateTime" json:"updated_at"`
+
+	Customer      *User         `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
+	PickupAddress *Address      `gorm:"foreignKey:PickupAddressID" json:"pickup_address,omitempty"`
+	DropAddress   *Address      `gorm:"foreignKey:DropAddressID" json:"drop_address,omitempty"`
+	Payment       *Payment      `gorm:"foreignKey:OrderID" json:"payment,omitempty"`
+}
+
+type OrderClaim struct {
+	ID        uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	OrderID   uuid.UUID `gorm:"type:uuid;not null" json:"order_id"`
+	RiderID   uuid.UUID `gorm:"type:uuid;not null" json:"rider_id"`
+	Status    string    `gorm:"type:varchar;default:'CLAIMED'" json:"status"`
+	ClaimedAt time.Time `gorm:"autoCreateTime" json:"claimed_at"`
+
+	Order *Order `gorm:"foreignKey:OrderID" json:"order,omitempty"`
+	Rider *Rider `gorm:"foreignKey:RiderID" json:"rider,omitempty"`
+}
+
+type OrderEvent struct {
+	ID        uuid.UUID  `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	OrderID   uuid.UUID  `gorm:"type:uuid;not null" json:"order_id"`
+	EventType string     `gorm:"type:varchar;not null" json:"event_type"`
+	ActorID   *uuid.UUID `gorm:"type:uuid" json:"actor_id"`
+	ActorType string     `gorm:"type:varchar" json:"actor_type"`
+	Note      string     `gorm:"type:text" json:"note"`
+	CreatedAt time.Time  `gorm:"autoCreateTime" json:"created_at"`
+
+	Order *Order `gorm:"foreignKey:OrderID" json:"order,omitempty"`
+}
+
+type Route struct {
+	ID            uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	RiderID       uuid.UUID `gorm:"type:uuid;not null" json:"rider_id"`
+	Status        string    `gorm:"type:varchar;default:'ACTIVE'" json:"status"`
+	StartedAt     time.Time `gorm:"autoCreateTime" json:"started_at"`
+	EndedAt       time.Time `json:"ended_at"`
+	TotalDistance float64   `json:"total_distance"`
+	TotalEarnings float64   `gorm:"type:decimal(10,2)" json:"total_earnings"`
+
+	Rider *Rider      `gorm:"foreignKey:RiderID" json:"rider,omitempty"`
+	Stops []RouteStop `gorm:"foreignKey:RouteID" json:"stops"`
+}
+
+type RouteStop struct {
+	ID        uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	RouteID   uuid.UUID `gorm:"type:uuid;not null" json:"route_id"`
+	OrderID   uuid.UUID `gorm:"type:uuid;not null" json:"order_id"`
+	Type      string    `gorm:"type:varchar;not null" json:"type"`
+	Lat       float64   `gorm:"not null" json:"lat"`
+	Lng       float64   `gorm:"not null" json:"lng"`
+	Sequence  int       `gorm:"not null" json:"sequence"`
+	Status    string    `gorm:"type:varchar;default:'PENDING'" json:"status"`
+	ArrivedAt time.Time `json:"arrived_at"`
+
+	Route *Route `gorm:"foreignKey:RouteID" json:"route,omitempty"`
+	Order *Order `gorm:"foreignKey:OrderID" json:"order,omitempty"`
+}

@@ -1,0 +1,130 @@
+package repository
+
+import (
+	"errors"
+	"instant_delivery_go/internal/domain"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+type OrderRepository struct {
+	db *gorm.DB
+}
+
+func NewOrderRepository(db *gorm.DB) *OrderRepository {
+	return &OrderRepository{db: db}
+}
+
+// CreateOrder inserts a new order into the database.
+func (r *OrderRepository) CreateOrder(order *domain.Order) error {
+	return r.db.Create(order).Error
+}
+
+// GetOrderByID fetches an order with its customer preloaded.
+func (r *OrderRepository) GetOrderByID(orderID string) (*domain.Order, error) {
+	var order domain.Order
+	err := r.db.
+		Preload("Customer").
+		Where("id = ?", orderID).
+		First(&order).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &order, nil
+}
+
+// UpdateOrderStatus changes the status of an order.
+func (r *OrderRepository) UpdateOrderStatus(orderID string, status string) error {
+	result := r.db.Model(&domain.Order{}).
+		Where("id = ?", orderID).
+		Update("status", status)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return errors.New("order not found")
+	}
+	return nil
+}
+
+// ClaimOrderAtomic uses a PostgreSQL row-level lock (SELECT FOR UPDATE SKIP LOCKED)
+// inside a transaction to ensure only one rider can claim an OPEN order.
+// If the order is already taken by another rider, the lock is skipped and an
+// "order already taken" error is returned — no deadlocks.
+func (r *OrderRepository) ClaimOrderAtomic(orderID string, riderID uuid.UUID) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		// 1. Lock the row — SKIP LOCKED means if another tx already locked it,
+		//    we immediately see no rows instead of waiting.
+		var order domain.Order
+		err := tx.Clauses(clause.Locking{
+			Strength: "UPDATE",
+			Options:  "SKIP LOCKED",
+		}).Where("id = ? AND status = ?", orderID, "OPEN").First(&order).Error
+
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errors.New("order already taken or does not exist")
+			}
+			return err
+		}
+
+		// 2. Update order status to CLAIMED
+		if err := tx.Model(&order).Update("status", "CLAIMED").Error; err != nil {
+			return err
+		}
+
+		// 3. Record the claim
+		claim := &domain.OrderClaim{
+			OrderID: order.ID,
+			RiderID: riderID,
+			Status:  "CLAIMED",
+		}
+		if err := tx.Create(claim).Error; err != nil {
+			return err
+		}
+
+		return nil
+	})
+}
+
+// GetOrderClaimByRiderAndOrder verifies that a specific rider owns the active claim.
+func (r *OrderRepository) GetOrderClaimByRiderAndOrder(riderUserID uuid.UUID, orderID uuid.UUID) (*domain.OrderClaim, error) {
+	// riderUserID here is the user ID of the rider, but order_claims stores the rider profile ID.
+	// We join through the riders table to match by user_id.
+	var claim domain.OrderClaim
+	err := r.db.
+		Joins("JOIN riders ON riders.id = order_claims.rider_id").
+		Where("riders.user_id = ? AND order_claims.order_id = ? AND order_claims.status = ?",
+			riderUserID, orderID, "CLAIMED").
+		First(&claim).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &claim, nil
+}
+
+// GetRiderByUserID returns the Rider profile for a given user UUID.
+func (r *OrderRepository) GetRiderByUserID(userID uuid.UUID) (*domain.Rider, error) {
+	var rider domain.Rider
+	err := r.db.Where("user_id = ?", userID).First(&rider).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &rider, nil
+}
+
+// AppendOrderEvent records a lifecycle event for an order (audit log).
+func (r *OrderRepository) AppendOrderEvent(event *domain.OrderEvent) error {
+	return r.db.Create(event).Error
+}

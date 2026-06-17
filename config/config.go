@@ -1,0 +1,69 @@
+package config
+
+import (
+	"fmt"
+	"log"
+	"os"
+
+	"instant_delivery_go/internal/domain"
+	"github.com/joho/godotenv"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+)
+
+var DB *gorm.DB
+
+func ConnectDB() {
+	// 1. Load .env file
+	err := godotenv.Load()
+	if err != nil {
+		log.Println("No .env file found, reading from system env variables")
+	}
+
+	// 2. Build Connection String
+	dsn := fmt.Sprintf("host=%s user=%s dbname=%s port=%s sslmode=disable TimeZone=Asia/Dhaka",
+		os.Getenv("DB_HOST"),
+		os.Getenv("DB_USER"),
+		os.Getenv("DB_NAME"),
+		os.Getenv("DB_PORT"),
+	)
+
+	// 3. Connect to Database
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		log.Fatal("Failed to connect to database:", err)
+	}
+
+	log.Println("✅ Database Connected Successfully!")
+
+	// 4. Auto Migrate (Create tables automatically)
+	err = db.AutoMigrate(
+		&domain.User{},
+		&domain.UserDocument{},
+		&domain.Address{},
+		&domain.Rider{},
+		&domain.Vehicle{},
+		&domain.RiderLocation{},
+		&domain.Order{},
+		&domain.OrderClaim{},
+		&domain.OrderEvent{},
+		&domain.Route{},
+		&domain.RouteStop{},
+		&domain.Payment{},
+		&domain.RiderEarning{},
+		&domain.PayoutRequest{},
+		&domain.SurgeZone{},
+		&domain.PromoCode{},
+		&domain.PromoUsage{},
+		&domain.ChatConversation{},
+		&domain.ChatMessage{},
+	)
+	if err != nil {
+		log.Fatal("Failed to migrate database:", err)
+	}
+
+	log.Println("🚀 Database Migrated Successfully!")
+
+	// Save the connection in the global DB variable
+	DB = db
+}

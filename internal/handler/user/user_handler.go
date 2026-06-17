@@ -1,0 +1,120 @@
+package user
+
+import (
+	"net/http"
+
+	"instant_delivery_go/internal/domain"
+	"instant_delivery_go/internal/service"
+	"instant_delivery_go/pkg/response"
+
+	"github.com/gin-gonic/gin"
+)
+
+type UserHandler struct {
+	userService *service.UserService
+}
+
+func NewUserHandler(userService *service.UserService) *UserHandler {
+	return &UserHandler{userService: userService}
+}
+
+func (h *UserHandler) GetProfile(c *gin.Context) {
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	user, err := h.userService.GetProfile(userID.(string))
+	if err != nil {
+		response.Error(c, http.StatusNotFound, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Profile fetched successfully", user)
+}
+
+func (h *UserHandler) UpdateProfile(c *gin.Context) {
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	var req domain.UpdateProfileRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	user, err := h.userService.UpdateProfile(userID.(string), &req)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Profile updated successfully", user)
+}
+
+func (h *UserHandler) GetPendingRiders(c *gin.Context) {
+	// Should check if user is admin, but we can do that in middleware or here
+	role, exists := c.Get("role")
+	if !exists || role.(string) != string(domain.RoleAdmin) {
+		response.Error(c, http.StatusForbidden, "Only admin can perform this action", nil)
+		return
+	}
+
+	riders, err := h.userService.GetPendingRiders()
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Pending riders fetched successfully", riders)
+}
+
+func (h *UserHandler) ReviewDocument(c *gin.Context) {
+	role, exists := c.Get("role")
+	if !exists || role.(string) != string(domain.RoleAdmin) {
+		response.Error(c, http.StatusForbidden, "Only admin can perform this action", nil)
+		return
+	}
+
+	docID := c.Param("doc_id")
+	var req domain.DocumentReviewRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	doc, err := h.userService.ReviewDocument(docID, &req)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Document status updated", doc)
+}
+
+func (h *UserHandler) VerifyRider(c *gin.Context) {
+	role, exists := c.Get("role")
+	if !exists || role.(string) != string(domain.RoleAdmin) {
+		response.Error(c, http.StatusForbidden, "Only admin can perform this action", nil)
+		return
+	}
+
+	riderID := c.Param("id")
+	var req domain.VerifyRiderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	user, err := h.userService.VerifyRider(riderID, &req)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Rider verification status updated", user)
+}

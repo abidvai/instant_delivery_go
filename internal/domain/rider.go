@@ -1,0 +1,56 @@
+package domain
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Rider struct {
+	ID              uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	UserID          uuid.UUID `gorm:"type:uuid;unique;not null" json:"user_id"`
+	IsOnline        bool      `gorm:"default:false" json:"is_online"`
+	Status          string    `gorm:"type:varchar;default:'offline'" json:"status"`
+	CurrentLat      float64   `json:"current_lat"`
+	CurrentLng      float64   `json:"current_lng"`
+	Rating          float64   `gorm:"default:5.0" json:"rating"`
+	TotalDeliveries int       `gorm:"default:0" json:"total_deliveries"`
+	WalletBalance   float64   `gorm:"type:decimal(10,2);default:0" json:"wallet_balance"`
+	TotalEarnings   float64   `gorm:"type:decimal(10,2);default:0" json:"total_earnings"`
+	LastActiveAt    time.Time `json:"last_active_at"`
+	CreatedAt       time.Time `gorm:"autoCreateTime" json:"created_at"`
+	UpdatedAt       time.Time `gorm:"autoUpdateTime" json:"updated_at"`
+
+	User      *User            `gorm:"foreignKey:UserID" json:"user,omitempty"`
+	Vehicles  []Vehicle        `gorm:"foreignKey:RiderID" json:"vehicles"`
+	Locations []RiderLocation  `gorm:"foreignKey:RiderID" json:"locations"`
+}
+
+type Vehicle struct {
+	ID              uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	RiderID         uuid.UUID `gorm:"type:uuid;not null" json:"rider_id"`
+	Type            string    `gorm:"type:varchar;not null" json:"type"`
+	Brand           string    `gorm:"type:varchar" json:"brand"`
+	Model           string    `gorm:"type:varchar" json:"model"`
+	PlateNumber     string    `gorm:"type:varchar;unique" json:"plate_number"`
+	Capacity        int       `gorm:"not null" json:"capacity"`
+	FuelType        string    `gorm:"type:varchar" json:"fuel_type"`
+	InsuranceNumber string    `gorm:"type:varchar" json:"insurance_number"`
+	LicenseRequired bool      `gorm:"default:false" json:"license_required"`
+	Status          string    `gorm:"type:varchar;default:'active'" json:"status"`
+	CreatedAt       time.Time `gorm:"autoCreateTime" json:"created_at"`
+
+	Rider *Rider `gorm:"foreignKey:RiderID" json:"rider,omitempty"`
+}
+
+type RiderLocation struct {
+	ID        uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	RiderID   uuid.UUID `gorm:"type:uuid;not null" json:"rider_id"`
+	Lat       float64   `gorm:"not null" json:"lat"`
+	Lng       float64   `gorm:"not null" json:"lng"`
+	Speed     float64   `json:"speed"`
+	Heading   float64   `json:"heading"`
+	CreatedAt time.Time `gorm:"autoCreateTime" json:"created_at"`
+
+	Rider *Rider `gorm:"foreignKey:RiderID" json:"rider,omitempty"`
+}

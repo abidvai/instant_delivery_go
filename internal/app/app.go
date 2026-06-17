@@ -1,0 +1,116 @@
+package app
+
+import (
+	orderhandler "instant_delivery_go/internal/handler/order"
+	riderhandler "instant_delivery_go/internal/handler/rider"
+	userhandler "instant_delivery_go/internal/handler/user"
+	"instant_delivery_go/internal/repository"
+	"instant_delivery_go/internal/service"
+	ws "instant_delivery_go/internal/websocket"
+	"instant_delivery_go/pkg/middleware"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+// App is the central dependency injection container.
+// It wires repositories → services → handlers in one place.
+// Routes are registered via RegisterRoutes — no more repeated wiring in each route file.
+type App struct {
+	db  *gorm.DB
+	hub *ws.Hub
+
+	// Repositories (concrete structs that implement the interfaces)
+	userRepo  repository.UserRepo
+	riderRepo repository.RiderRepo
+	orderRepo repository.OrderRepo
+
+	// Services
+	authService  *service.AuthService
+	userService  *service.UserService
+	riderService *service.RiderService
+	orderService *service.OrderService
+
+	// Handlers
+	authHandler  *userhandler.AuthHandler
+	userHandler  *userhandler.UserHandler
+	riderHandler *riderhandler.RiderHandler
+	orderHandler *orderhandler.OrderHandler
+}
+
+// New wires the entire dependency graph and returns a ready-to-use App.
+func New(db *gorm.DB, hub *ws.Hub) *App {
+	a := &App{db: db, hub: hub}
+
+	// 1. Repositories — concrete structs implement the interfaces
+	a.userRepo = repository.NewUserRepository(db)
+	a.riderRepo = repository.NewRiderRepository(db)
+	a.orderRepo = repository.NewOrderRepository(db)
+
+	// 2. Services — receive interfaces, not concrete types
+	a.authService = service.NewAuthService(a.userRepo)
+	a.userService = service.NewUserService(a.userRepo)
+	a.riderService = service.NewRiderService(a.riderRepo, a.userRepo)
+	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, hub)
+
+	// 3. Handlers — receive services
+	a.authHandler = userhandler.NewAuthHandler(a.authService)
+	a.userHandler = userhandler.NewUserHandler(a.userService)
+	a.riderHandler = riderhandler.NewRiderHandler(a.riderService, a.orderService)
+	a.orderHandler = orderhandler.NewOrderHandler(a.orderService)
+
+	return a
+}
+
+// RegisterRoutes registers all API routes on the given Gin router.
+func (a *App) RegisterRoutes(router *gin.Engine) {
+	// ── Auth (public) ──────────────────────────────────────────────────────────
+	auth := router.Group("/api/user/auth")
+	{
+		auth.POST("/signup", a.authHandler.Signup)
+		auth.POST("/login", a.authHandler.Login)
+		auth.POST("/refresh", a.authHandler.RefreshToken)
+	}
+
+	// ── User (protected) ───────────────────────────────────────────────────────
+	user := router.Group("/api/user")
+	user.Use(middleware.AuthMiddleware())
+	{
+		user.GET("/me", a.userHandler.GetProfile)
+		user.PUT("/me", a.userHandler.UpdateProfile)
+	}
+
+	// ── Admin (protected) ──────────────────────────────────────────────────────
+	admin := router.Group("/api/admin")
+	admin.Use(middleware.AuthMiddleware())
+	{
+		admin.GET("/riders/pending", a.userHandler.GetPendingRiders)
+		admin.PUT("/riders/:id/documents/:doc_id", a.userHandler.ReviewDocument)
+		admin.PUT("/riders/:id/verify", a.userHandler.VerifyRider)
+	}
+
+	// ── Rider (protected) ──────────────────────────────────────────────────────
+	rider := router.Group("/api/rider")
+	rider.Use(middleware.AuthMiddleware())
+	{
+		rider.POST("/apply-verification", a.riderHandler.ApplyVerification)
+
+		// Delivery OTP flow
+		rider.POST("/orders/:order_id/pickup", a.riderHandler.ConfirmPickup)
+		rider.POST("/orders/:order_id/generate-otp", a.riderHandler.GenerateDeliveryOTP)
+		rider.POST("/orders/:order_id/verify-otp", a.riderHandler.VerifyDeliveryOTP)
+	}
+
+	// ── Orders (protected) ─────────────────────────────────────────────────────
+	orders := router.Group("/api/orders")
+	orders.Use(middleware.AuthMiddleware())
+	{
+		orders.POST("", a.orderHandler.CreateOrder)
+		orders.POST("/:order_id/claim", a.orderHandler.ClaimOrder)
+	}
+
+	// ── WebSocket ──────────────────────────────────────────────────────────────
+	// Riders connect here to receive live order feed
+	// GET /ws/rider?token=<jwt>
+	router.GET("/ws/rider", ws.ServeWS(a.hub))
+}

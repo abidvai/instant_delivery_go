@@ -56,8 +56,8 @@ func (s *RiderService) ApplyVerification(userID string, req *domain.RiderVerific
 	}
 
 	docs := []domain.UserDocument{
-		{UserID: user.ID, Type: "NID", FileURL: req.NIDFileURL, Status: "pending"},
-		{UserID: user.ID, Type: "DrivingLicense", FileURL: req.DrivingLicenseFileURL, Status: "pending"},
+		{UserID: user.ID, Type: "NID", FileURL: req.NIDFileURL, Note: req.NIDNumber, Status: "pending"},
+		{UserID: user.ID, Type: "DrivingLicense", FileURL: req.DrivingLicenseFileURL, Note: req.LicenseNumber, Status: "pending"},
 		{UserID: user.ID, Type: "VehicleInfo", FileURL: req.VehicleInfoFileURL, Status: "pending"},
 	}
 	for _, doc := range docs {

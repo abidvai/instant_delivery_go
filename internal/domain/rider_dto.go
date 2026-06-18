@@ -17,6 +17,3 @@ type RiderVerificationApplyRequest struct {
 	VehiclePlateNumber string `json:"vehicle_plate_number" binding:"required"`
 }
 
-type VerifyDeliveryOTPRequest struct {
-	OTP string `json:"otp" binding:"required,len=4"`
-}

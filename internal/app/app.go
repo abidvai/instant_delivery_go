@@ -68,6 +68,7 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 	auth := router.Group("/api/user/auth")
 	{
 		auth.POST("/signup", a.authHandler.Signup)
+		auth.POST("/verify-phone", a.authHandler.VerifyPhone)
 		auth.POST("/login", a.authHandler.Login)
 		auth.POST("/refresh", a.authHandler.RefreshToken)
 	}

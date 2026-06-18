@@ -72,7 +72,8 @@ instant_delivery_go/
 ### 🔐 Auth (Public)
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/user/auth/signup` | Register new user |
+| POST | `/api/user/auth/signup` | Register — creates unverified account & sends OTP to phone |
+| POST | `/api/user/auth/verify-phone` | Submit OTP → activates account & returns JWT tokens |
 | POST | `/api/user/auth/login` | Login & get JWT |
 | POST | `/api/user/auth/refresh` | Refresh access token |
 

@@ -106,7 +106,7 @@ instant_delivery_go/
 ### 🔴 WebSocket
 | Protocol | Endpoint | Description |
 |----------|----------|-------------|
-| WS | `/ws/rider?token=<jwt>` | Live order feed for riders |
+| WS | `/ws/rider` | Live order feed for riders (auth via header) |
 
 ---
 
@@ -186,13 +186,34 @@ JWT tokens are issued on login. Use the `/refresh` endpoint to get a new access 
 
 ## 📡 WebSocket — Live Order Feed
 
-Riders connect via WebSocket to receive real-time order notifications:
+Riders connect via WebSocket to receive real-time order notifications.
 
-```
-ws://localhost:8080/ws/rider?token=<jwt>
+**Endpoint:** `ws://localhost:8080/ws/rider`
+
+Token is passed in the `Authorization` **header** — never in the URL (query params are logged by servers and proxies).
+
+```dart
+// Flutter (dart:io)
+final socket = await WebSocket.connect(
+  'ws://host/ws/rider',
+  headers: {'Authorization': 'Bearer $accessToken'},
+);
 ```
 
-When a new order is created, it is **instantly broadcast** to all online riders via the Hub.
+```javascript
+// Browser (if needed) — use a ticket-based approach since browsers
+// do not support custom headers on WebSocket connections.
+// 1. GET /api/ws-ticket  → { ticket: "short-lived-token" }
+// 2. ws://host/ws/rider?ticket=<ticket>  (ticket expires in 30s)
+```
+
+Once connected, the server pushes new orders as JSON:
+```json
+{
+  "type": "new_order",
+  "payload": { "order_id": "...", "pickup_lat": 23.8, "pickup_lng": 90.4, ... }
+}
+```
 
 ---
 

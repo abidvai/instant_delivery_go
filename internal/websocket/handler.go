@@ -27,11 +27,26 @@ import (
 //	  headers: {'Authorization': 'Bearer $accessToken'},
 //	);
 //
+// Dev/test usage (Postman — non-release mode only):
+//
+//	ws://localhost:8080/ws/rider?token=<access_token>
+//
 // GET /ws/rider
 func ServeWS(hub *Hub) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// 1. Read token from Authorization header
 		authHeader := c.GetHeader("Authorization")
+
+		// Dev-only fallback: accept ?token= query param when not in release mode.
+		// Postman WebSocket client cannot send custom headers during the upgrade
+		// handshake, so this allows easy local testing.
+		// ⚠️  Automatically disabled in production (GIN_MODE=release).
+		if authHeader == "" && gin.Mode() != gin.ReleaseMode {
+			if t := c.Query("token"); t != "" {
+				authHeader = "Bearer " + t
+			}
+		}
+
 		if authHeader == "" {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Authorization header is missing"})
 			return

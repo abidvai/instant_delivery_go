@@ -1,0 +1,35 @@
+# Environment variables - NEVER commit these
+.env
+.env.*
+.env.local
+.env.production
+.env.staging
+
+# Go binary
+main
+*.exe
+*.out
+
+# Vendor directory (if not using modules)
+vendor/
+
+# Build output
+dist/
+build/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE files
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+*.log
+
+# Test coverage
+coverage.out
+coverage.html

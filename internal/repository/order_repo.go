@@ -19,7 +19,19 @@ func NewOrderRepository(db *gorm.DB) *OrderRepository {
 
 // CreateOrder inserts a new order into the database.
 func (r *OrderRepository) CreateOrder(order *domain.Order) error {
-	return r.db.Create(order).Error
+	if err := r.db.Create(order).Error; err != nil {
+		return err
+	}
+
+	// Populate PostGIS geometry columns for pickup and drop locations.
+	// Uses SRID 4326 (WGS84). If PostGIS is not available this will return an error.
+	if err := r.db.Exec(
+		"UPDATE orders SET pickup_location = ST_SetSRID(ST_MakePoint(pickup_lng, pickup_lat), 4326), drop_location = ST_SetSRID(ST_MakePoint(drop_lng, drop_lat), 4326) WHERE id = ?",
+		order.ID,
+	).Error; err != nil {
+		return err
+	}
+	return nil
 }
 
 // GetOrderByID fetches an order with its customer preloaded.

@@ -6,18 +6,18 @@ A production-ready instant delivery platform backend built with **Go**, featurin
 
 ## 🧱 Tech Stack
 
-| Layer | Technology |
-|---|---|
-| Language | Go 1.26 |
-| Web Framework | Gin |
-| ORM | GORM |
-| Database | PostgreSQL (pgx/v5) |
-| Cache / OTP Store | Redis |
-| Auth | JWT (golang-jwt/v5) |
-| Real-time | WebSocket (nhooyr.io/websocket) |
-| SMS (OTP) | Twilio |
-| Payment | bKash |
-| Config | godotenv |
+| Layer             | Technology                      |
+| ----------------- | ------------------------------- |
+| Language          | Go 1.26                         |
+| Web Framework     | Gin                             |
+| ORM               | GORM                            |
+| Database          | PostgreSQL (pgx/v5)             |
+| Cache / OTP Store | Redis                           |
+| Auth              | JWT (golang-jwt/v5)             |
+| Real-time         | WebSocket (nhooyr.io/websocket) |
+| SMS (OTP)         | Twilio                          |
+| Payment           | bKash                           |
+| Config            | godotenv                        |
 
 ---
 
@@ -70,61 +70,70 @@ instant_delivery_go/
 ## 🔌 API Endpoints
 
 ### 🔐 Auth (Public)
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/user/auth/signup` | Register — creates unverified account & sends OTP to phone |
-| POST | `/api/user/auth/verify-phone` | Submit OTP → activates account & returns JWT tokens |
-| POST | `/api/user/auth/login` | Login & get JWT |
-| POST | `/api/user/auth/refresh` | Refresh access token |
+
+| Method | Endpoint                      | Description                                                |
+| ------ | ----------------------------- | ---------------------------------------------------------- |
+| POST   | `/api/user/auth/signup`       | Register — creates unverified account & sends OTP to phone |
+| POST   | `/api/user/auth/verify-phone` | Submit OTP → activates account & returns JWT tokens        |
+| POST   | `/api/user/auth/login`        | Login & get JWT                                            |
+| POST   | `/api/user/auth/refresh`      | Refresh access token                                       |
 
 ### 👤 User (Protected)
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/user/me` | Get current user profile |
-| PUT | `/api/user/me` | Update profile |
+
+| Method | Endpoint       | Description              |
+| ------ | -------------- | ------------------------ |
+| GET    | `/api/user/me` | Get current user profile |
+| PUT    | `/api/user/me` | Update profile           |
 
 ### 🛵 Rider (Protected)
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/rider/apply-verification` | Submit verification documents |
-| POST | `/api/rider/orders/:order_id/pickup` | Confirm parcel pickup |
-| POST | `/api/rider/orders/:order_id/generate-otp` | Generate delivery OTP |
-| POST | `/api/rider/orders/:order_id/verify-otp` | Verify delivery OTP |
+
+| Method | Endpoint                                   | Description                   |
+| ------ | ------------------------------------------ | ----------------------------- |
+| POST   | `/api/rider/apply-verification`            | Submit verification documents |
+| POST   | `/api/rider/orders/:order_id/pickup`       | Confirm parcel pickup         |
+| POST   | `/api/rider/orders/:order_id/generate-otp` | Generate delivery OTP         |
+| POST   | `/api/rider/orders/:order_id/verify-otp`   | Verify delivery OTP           |
 
 ### 📦 Orders (Protected)
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/orders` | Create a new order |
-| POST | `/api/orders/:order_id/claim` | Rider claims an order |
+
+| Method | Endpoint                      | Description           |
+| ------ | ----------------------------- | --------------------- |
+| POST   | `/api/orders`                 | Create a new order    |
+| POST   | `/api/orders/:order_id/claim` | Rider claims an order |
 
 ### 🛡️ Admin (Protected)
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/admin/riders/pending` | List riders pending verification |
-| PUT | `/api/admin/riders/:id/documents/:doc_id` | Review a document |
-| PUT | `/api/admin/riders/:id/verify` | Approve/reject a rider |
+
+| Method | Endpoint                                  | Description                      |
+| ------ | ----------------------------------------- | -------------------------------- |
+| GET    | `/api/admin/riders/pending`               | List riders pending verification |
+| PUT    | `/api/admin/riders/:id/documents/:doc_id` | Review a document                |
+| PUT    | `/api/admin/riders/:id/verify`            | Approve/reject a rider           |
 
 ### 🔴 WebSocket
-| Protocol | Endpoint | Description |
-|----------|----------|-------------|
-| WS | `/ws/rider` | Live order feed for riders (auth via header) |
+
+| Protocol | Endpoint    | Description                                  |
+| -------- | ----------- | -------------------------------------------- |
+| WS       | `/ws/rider` | Live order feed for riders (auth via header) |
 
 ---
 
 ## 🗄️ Domain Models
 
 ### User Roles
+
 - `customer` — places orders
 - `rider` — delivers orders
 - `shop_owner` — (planned)
 - `admin` — manages platform
 
 ### Order Status Flow
+
 ```
 OPEN → CLAIMED → PICKED_UP → DELIVERED
 ```
 
 ### Rider Verification Flow
+
 ```
 pending → documents submitted → admin review → verified / rejected
 ```
@@ -134,11 +143,13 @@ pending → documents submitted → admin review → verified / rejected
 ## ⚙️ Setup & Run
 
 ### 1. Prerequisites
+
 - Go 1.21+
 - PostgreSQL
 - Redis
 
 ### 2. Clone & Install
+
 ```bash
 git clone https://github.com/abidvai/instant_delivery.git
 cd instant_delivery_go
@@ -146,7 +157,9 @@ go mod download
 ```
 
 ### 3. Environment Variables
+
 Create a `.env` file (see `.env.example`):
+
 ```env
 DB_HOST=localhost
 DB_USER=your_db_user
@@ -165,11 +178,180 @@ TWILIO_FROM=
 ```
 
 ### 4. Run
+
 ```bash
 go run cmd/api/main.go
 ```
 
 Server starts at: `http://localhost:8080`
+
+---
+
+## 🧑‍💻 Developer setup (Postgres + PostGIS + GORM)
+
+Follow these steps to set up a development environment and understand how this project uses GORM with PostGIS.
+
+1. Install prerequisites
+
+```bash
+# macOS (example)
+brew install postgresql redis
+brew install postgis # adds PostGIS extension for Postgres
+
+# or use Docker (recommended for isolation)
+docker run --name instant-postgres -e POSTGRES_PASSWORD=pass -e POSTGRES_USER=dev -e POSTGRES_DB=instant_delivery -p 5432:5432 -d postgres:15
+# then create PostGIS extension inside container / psql
+```
+
+2. Create PostGIS extension (if not created by app)
+
+Some hosted Postgres providers require superuser privileges to install extensions. Locally, run:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS postgis;
+```
+
+3. Environment variables
+
+Copy `.env.example` to `.env` and set database and Redis credentials. Example values the app expects:
+
+```
+DB_HOST=localhost
+DB_USER=dev
+DB_PASSWORD=pass
+DB_NAME=instant_delivery
+DB_PORT=5432
+PORT=8080
+
+REDIS_ADDR=localhost:6379
+REDIS_PASSWORD=
+
+# JWT_SECRET (optional override)
+JWT_SECRET=your-secret
+```
+
+4. Install Go dependencies
+
+```bash
+go mod download
+```
+
+5. Run the server
+
+```bash
+go run cmd/api/main.go
+```
+
+6. Post-deploy / backfill (optional)
+
+If you added addresses/orders before PostGIS was enabled, backfill geometry columns:
+
+```sql
+UPDATE addresses SET location = ST_SetSRID(ST_MakePoint(longitude, latitude), 4326) WHERE location IS NULL;
+UPDATE orders SET pickup_location = ST_SetSRID(ST_MakePoint(pickup_lng, pickup_lat), 4326) WHERE pickup_location IS NULL;
+UPDATE orders SET drop_location = ST_SetSRID(ST_MakePoint(drop_lng, drop_lat), 4326) WHERE drop_location IS NULL;
+```
+
+---
+
+## 🔧 Notes on GORM and PostGIS usage
+
+- This project uses GORM for most DB interactions (Create/Preload/Transaction/Updates).
+- PostGIS functions (e.g., `ST_MakePoint`, `ST_SetSRID`) are executed via raw SQL (`db.Exec`) because GORM does not have first-class helpers for geometry functions.
+- Where transactional or locking behavior is required (order claim), GORM features are used (`Transaction`, `clause.Locking`).
+- If you prefer to keep everything in GORM style, you can replace `db.Exec` with `db.Exec(gorm.Expr("..."))` or use `Select` with raw SQL expressions — but raw SQL is explicit and fine for PostGIS operations.
+
+## 🧾 GORM Schema (Core Models)
+
+Below are the core domain models used by the application with the most important `gorm` tags and key fields. Use these as a quick reference when working with the DB layer.
+
+```go
+// User (internal/domain/user.go)
+type User struct {
+  ID                 uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+  Name               string    `gorm:"type:varchar;not null" json:"name"`
+  Phone              string    `gorm:"type:varchar;unique;not null" json:"phone"`
+  Email              string    `gorm:"type:varchar;unique" json:"email"`
+  Password           string    `gorm:"type:varchar;not null" json:"-"`
+  Role               Role      `gorm:"type:varchar;not null" json:"role"`
+  IsPhoneVerified    bool      `gorm:"default:false" json:"is_phone_verified"`
+  VerificationStatus string    `gorm:"type:varchar;default:'pending'" json:"verification_status"`
+  ProfilePhoto       string    `gorm:"type:varchar" json:"profile_photo"`
+}
+
+// Address (internal/domain/user.go)
+type Address struct {
+  ID          uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+  UserID      uuid.UUID `gorm:"type:uuid;not null" json:"user_id"`
+  AddressLine string    `gorm:"type:text;not null" json:"address_line"`
+  Latitude    float64   `gorm:"not null" json:"latitude"`
+  Longitude   float64   `gorm:"not null" json:"longitude"`
+  Location    string    `gorm:"type:geometry(POINT,4326)" json:"location"` // PostGIS POINT
+}
+
+// UserDocument (internal/domain/user.go)
+type UserDocument struct {
+  ID      uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+  UserID  uuid.UUID `gorm:"type:uuid;not null" json:"user_id"`
+  Type    string    `gorm:"type:varchar;not null" json:"type"`
+  FileURL string    `gorm:"type:text;not null" json:"file_url"`
+  Status  string    `gorm:"type:varchar;default:'pending'" json:"status"`
+}
+
+// Order (internal/domain/order.go)
+type Order struct {
+  ID             uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+  CustomerID     uuid.UUID `gorm:"type:uuid;not null" json:"customer_id"`
+  PickupLat      float64   `gorm:"not null" json:"pickup_lat"`
+  PickupLng      float64   `gorm:"not null" json:"pickup_lng"`
+  PickupLocation string    `gorm:"type:geometry(POINT,4326)" json:"pickup_location"`
+  DropLat        float64   `gorm:"not null" json:"drop_lat"`
+  DropLng        float64   `gorm:"not null" json:"drop_lng"`
+  DropLocation   string    `gorm:"type:geometry(POINT,4326)" json:"drop_location"`
+  Status         string    `gorm:"type:varchar;default:'OPEN'" json:"status"`
+  Price          float64   `gorm:"type:decimal(10,2)" json:"price"`
+}
+
+// OrderClaim (internal/domain/order.go)
+type OrderClaim struct {
+  ID      uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+  OrderID uuid.UUID `gorm:"type:uuid;not null" json:"order_id"`
+  RiderID uuid.UUID `gorm:"type:uuid;not null" json:"rider_id"`
+  Status  string    `gorm:"type:varchar;default:'CLAIMED'" json:"status"`
+}
+```
+
+Notes:
+
+- GORM migrations are performed in `config.ConnectDB()` via `db.AutoMigrate(...)`.
+- Geometry columns use `type:geometry(POINT,4326)` and are populated with PostGIS SQL (`ST_MakePoint` / `ST_SetSRID`) in repository code.
+- Use `db.Raw` / `db.Exec` or `gorm.Expr` for spatial queries; transactional/locking logic uses GORM primitives.
+
+---
+
+## 🧪 Testing WebSocket (order feed)
+
+1. Generate a rider access token (example tool included):
+
+```bash
+go run ./tools/gen_token
+```
+
+2. Start the server and connect with a WebSocket client (dev mode accepts `?token=`):
+
+```bash
+# using websocat
+websocat "ws://localhost:8080/ws/rider?token=<ACCESS_TOKEN>"
+
+# using wscat (npm)
+wscat -c "ws://localhost:8080/ws/rider?token=<ACCESS_TOKEN>"
+```
+
+3. Create an order as an authenticated customer (REST). Each new order triggers a `NEW_ORDER` message broadcast to connected riders.
+
+---
+
+If you'd like, I can add a `docker-compose.yml` to run Postgres + PostGIS + Redis for local development, and a simple migration script to ensure PostGIS is created before the app runs.
 
 ---
 
@@ -209,6 +391,7 @@ final socket = await WebSocket.connect(
 ```
 
 Once connected, the server pushes new orders as JSON:
+
 ```json
 {
   "type": "new_order",

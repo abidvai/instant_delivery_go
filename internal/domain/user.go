@@ -55,6 +55,9 @@ type Address struct {
 	City        string    `gorm:"type:varchar" json:"city"`
 	Latitude    float64   `gorm:"not null" json:"latitude"`
 	Longitude   float64   `gorm:"not null" json:"longitude"`
+	// Location stores PostGIS geometry POINT (SRID 4326). It will be populated
+	// from Latitude/Longitude when addresses are saved.
+	Location    string    `gorm:"type:geometry(POINT,4326)" json:"location"`
 	IsDefault   bool      `gorm:"default:false" json:"is_default"`
 	CreatedAt   time.Time `gorm:"autoCreateTime" json:"created_at"`
 

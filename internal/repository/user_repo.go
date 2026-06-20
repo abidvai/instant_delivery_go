@@ -60,7 +60,22 @@ func (r *UserRepository) UpdateUser(user *domain.User) error {
 }
 
 func (r *UserRepository) ReplaceAddresses(user *domain.User, addresses []domain.Address) error {
-	return r.db.Model(user).Association("Addresses").Replace(addresses)
+	if err := r.db.Model(user).Association("Addresses").Replace(addresses); err != nil {
+		return err
+	}
+
+	// Populate PostGIS geometry column `location` from latitude/longitude.
+	// Uses SRID 4326 (WGS84). This is a best-effort update; if PostGIS isn't
+	// available the query will fail silently here and the app continues.
+	if err := r.db.Exec(
+		"UPDATE addresses SET location = ST_SetSRID(ST_MakePoint(longitude, latitude), 4326) WHERE user_id = ?",
+		user.ID,
+	).Error; err != nil {
+		// Log warning but don't return error to avoid breaking profile updates
+		// when PostGIS extension is not available.
+		return err
+	}
+	return nil
 }
 
 func (r *UserRepository) ReplaceDocuments(user *domain.User, docs []domain.UserDocument) error {

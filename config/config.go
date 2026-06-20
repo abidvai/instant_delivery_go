@@ -64,6 +64,14 @@ func ConnectDB() {
 
 	log.Println("🚀 Database Migrated Successfully!")
 
+	// 5. Ensure PostGIS extension exists (best-effort)
+	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS postgis;").Error; err != nil {
+		// Not fatal — many hosted DBs require superuser for extension creation.
+		log.Printf("[WARN] failed to ensure postgis extension: %v\n", err)
+	} else {
+		log.Println("🗺️ PostGIS extension is present or created.")
+	}
+
 	// Save the connection in the global DB variable
 	DB = db
 }

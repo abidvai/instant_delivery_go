@@ -7,33 +7,37 @@ import (
 )
 
 type Order struct {
-	ID              uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
-	CustomerID      uuid.UUID `gorm:"type:uuid;not null" json:"customer_id"`
+	ID              uuid.UUID  `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	CustomerID      uuid.UUID  `gorm:"type:uuid;not null" json:"customer_id"`
 	PickupAddressID *uuid.UUID `gorm:"type:uuid" json:"pickup_address_id"`
 	DropAddressID   *uuid.UUID `gorm:"type:uuid" json:"drop_address_id"`
-	PickupLat       float64   `gorm:"not null" json:"pickup_lat"`
-	PickupLng       float64   `gorm:"not null" json:"pickup_lng"`
-	DropLat         float64   `gorm:"not null" json:"drop_lat"`
-	DropLng         float64   `gorm:"not null" json:"drop_lng"`
-	ParcelType      string    `gorm:"type:varchar" json:"parcel_type"`
-	Weight          float64   `json:"weight"`
-	Description     string    `gorm:"type:text" json:"description"`
-	PaymentMethod   string    `gorm:"type:varchar;not null" json:"payment_method"`
-	Status          string    `gorm:"type:varchar;default:'OPEN'" json:"status"`
-	DistanceKm      float64   `json:"distance_km"`
-	Price           float64   `gorm:"type:decimal(10,2)" json:"price"`
-	SurgeMultiplier float64   `gorm:"type:decimal(5,2);default:1.0" json:"surge_multiplier"`
+	PickupLat       float64    `gorm:"not null" json:"pickup_lat"`
+	PickupLng       float64    `gorm:"not null" json:"pickup_lng"`
+	// PickupLocation stores PostGIS POINT for pickup (SRID 4326)
+	PickupLocation string  `gorm:"type:geometry(POINT,4326)" json:"pickup_location"`
+	DropLat        float64 `gorm:"not null" json:"drop_lat"`
+	DropLng        float64 `gorm:"not null" json:"drop_lng"`
+	// DropLocation stores PostGIS POINT for dropoff (SRID 4326)
+	DropLocation    string     `gorm:"type:geometry(POINT,4326)" json:"drop_location"`
+	ParcelType      string     `gorm:"type:varchar" json:"parcel_type"`
+	Weight          float64    `json:"weight"`
+	Description     string     `gorm:"type:text" json:"description"`
+	PaymentMethod   string     `gorm:"type:varchar;not null" json:"payment_method"`
+	Status          string     `gorm:"type:varchar;default:'OPEN'" json:"status"`
+	DistanceKm      float64    `json:"distance_km"`
+	Price           float64    `gorm:"type:decimal(10,2)" json:"price"`
+	SurgeMultiplier float64    `gorm:"type:decimal(5,2);default:1.0" json:"surge_multiplier"`
 	SurgeZoneID     *uuid.UUID `gorm:"type:uuid" json:"surge_zone_id"`
 	PromoID         *uuid.UUID `gorm:"type:uuid" json:"promo_id"`
-	DiscountAmount  float64   `gorm:"type:decimal(10,2);default:0" json:"discount_amount"`
-	FinalPrice      float64   `gorm:"type:decimal(10,2)" json:"final_price"`
-	CreatedAt       time.Time `gorm:"autoCreateTime" json:"created_at"`
-	UpdatedAt       time.Time `gorm:"autoUpdateTime" json:"updated_at"`
+	DiscountAmount  float64    `gorm:"type:decimal(10,2);default:0" json:"discount_amount"`
+	FinalPrice      float64    `gorm:"type:decimal(10,2)" json:"final_price"`
+	CreatedAt       time.Time  `gorm:"autoCreateTime" json:"created_at"`
+	UpdatedAt       time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
 
-	Customer      *User         `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
-	PickupAddress *Address      `gorm:"foreignKey:PickupAddressID" json:"pickup_address,omitempty"`
-	DropAddress   *Address      `gorm:"foreignKey:DropAddressID" json:"drop_address,omitempty"`
-	Payment       *Payment      `gorm:"foreignKey:OrderID" json:"payment,omitempty"`
+	Customer      *User    `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
+	PickupAddress *Address `gorm:"foreignKey:PickupAddressID" json:"pickup_address,omitempty"`
+	DropAddress   *Address `gorm:"foreignKey:DropAddressID" json:"drop_address,omitempty"`
+	Payment       *Payment `gorm:"foreignKey:OrderID" json:"payment,omitempty"`
 }
 
 type OrderClaim struct {

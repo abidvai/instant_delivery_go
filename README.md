@@ -158,7 +158,7 @@ go mod download
 
 ### 3. Environment Variables
 
-Create a `.env` file (see `.env.example`):
+Create a `.env` file (see `.env.example`) or provide a single `DATABASE_URL` for hosted DBs (Neon, etc.). Example `.env` keys:
 
 ```env
 DB_HOST=localhost
@@ -175,6 +175,12 @@ REDIS_PASSWORD=
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
 TWILIO_FROM=
+```
+
+Or set `DATABASE_URL` (recommended for Neon/pooler usage):
+
+```
+DATABASE_URL=postgresql://user:pass@host:port/dbname?sslmode=require
 ```
 
 ### 4. Run
@@ -203,12 +209,60 @@ docker run --name instant-postgres -e POSTGRES_PASSWORD=pass -e POSTGRES_USER=de
 # then create PostGIS extension inside container / psql
 ```
 
-2. Create PostGIS extension (if not created by app)
+2. Create PostGIS extension (app may create it)
 
-Some hosted Postgres providers require superuser privileges to install extensions. Locally, run:
+The application attempts to run `CREATE EXTENSION IF NOT EXISTS postgis;` on startup before running `AutoMigrate`. If your hosted provider (e.g., Neon) disallows extension creation for your role, create the extension manually using a privileged session:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS postgis;
+```
+
+If you prefer to isolate development, run Postgres+PostGIS with Docker.
+
+--
+
+### Tools & Quick Tests
+
+Helper tools are available in the `tools/` directory to speed up dev and testing:
+
+- `tools/check_conn` — verify `DATABASE_URL` connectivity.
+- `tools/gen_token` — generate a quick rider token for testing WS.
+- `tools/gen_token_role` — generate a token for a specific role (e.g., `customer`).
+- `tools/create_user_and_token` — insert a minimal verified user and print an access token (usage: `go run ./tools/create_user_and_token customer`).
+
+Examples:
+
+1. Check DB connectivity with `DATABASE_URL`:
+
+```bash
+DATABASE_URL='<your_database_url>' go run ./tools/check_conn
+# => OK: connected to database
+```
+
+2. Create a verified test customer and get a token:
+
+```bash
+DATABASE_URL='<your_database_url>' go run ./tools/create_user_and_token customer
+# => prints USER_ID and ACCESS_TOKEN
+```
+
+3. Create an order as that customer (replace `<ACCESS_TOKEN>`):
+
+```bash
+curl -X POST http://localhost:8080/api/orders \
+  -H "Authorization: Bearer <ACCESS_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"pickup_lat":23.7808875,"pickup_lng":90.2792371,"drop_lat":23.7508875,"drop_lng":90.4142371,"parcel_type":"small","weight":0.5,"description":"Docs","payment_method":"COD"}'
+```
+
+4. Connect a rider to WebSocket and observe `NEW_ORDER` broadcasts:
+
+```bash
+# get a rider token
+go run ./tools/gen_token
+
+# connect
+websocat "ws://localhost:8080/ws/rider?token=<ACCESS_TOKEN>"
 ```
 
 3. Environment variables

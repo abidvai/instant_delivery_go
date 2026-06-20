@@ -14,11 +14,13 @@ type Order struct {
 	PickupLat       float64    `gorm:"not null" json:"pickup_lat"`
 	PickupLng       float64    `gorm:"not null" json:"pickup_lng"`
 	// PickupLocation stores PostGIS POINT for pickup (SRID 4326)
-	PickupLocation string  `gorm:"type:geometry(POINT,4326)" json:"pickup_location"`
+	// Marked read-only so GORM doesn't try to insert empty strings into geometry.
+	PickupLocation *string `gorm:"->;type:geometry(POINT,4326)" json:"pickup_location"`
 	DropLat        float64 `gorm:"not null" json:"drop_lat"`
 	DropLng        float64 `gorm:"not null" json:"drop_lng"`
 	// DropLocation stores PostGIS POINT for dropoff (SRID 4326)
-	DropLocation    string     `gorm:"type:geometry(POINT,4326)" json:"drop_location"`
+	// Marked read-only so GORM doesn't try to insert empty strings into geometry.
+	DropLocation    *string    `gorm:"->;type:geometry(POINT,4326)" json:"drop_location"`
 	ParcelType      string     `gorm:"type:varchar" json:"parcel_type"`
 	Weight          float64    `json:"weight"`
 	Description     string     `gorm:"type:text" json:"description"`

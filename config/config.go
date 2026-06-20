@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"instant_delivery_go/internal/domain"
+
 	"github.com/joho/godotenv"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -19,17 +20,24 @@ func ConnectDB() {
 	if err != nil {
 		log.Println("No .env file found, reading from system env variables")
 	}
+	// 2. Prefer a full DATABASE_URL (useful for hosted DBs like Neon)
+	dbURL := os.Getenv("DATABASE_URL")
+	var db *gorm.DB
+	if dbURL != "" {
+		// DATABASE_URL should include sslmode if required (e.g. sslmode=require)
+		db, err = gorm.Open(postgres.Open(dbURL), &gorm.Config{})
+	} else {
+		// Build DSN from individual env vars for local/dev use
+		dsn := fmt.Sprintf("host=%s user=%s dbname=%s port=%s sslmode=disable TimeZone=Asia/Dhaka",
+			os.Getenv("DB_HOST"),
+			os.Getenv("DB_USER"),
+			os.Getenv("DB_NAME"),
+			os.Getenv("DB_PORT"),
+		)
 
-	// 2. Build Connection String
-	dsn := fmt.Sprintf("host=%s user=%s dbname=%s port=%s sslmode=disable TimeZone=Asia/Dhaka",
-		os.Getenv("DB_HOST"),
-		os.Getenv("DB_USER"),
-		os.Getenv("DB_NAME"),
-		os.Getenv("DB_PORT"),
-	)
-
-	// 3. Connect to Database
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+		// 3. Connect to Database
+		db, err = gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	}
 	if err != nil {
 		log.Fatal("Failed to connect to database:", err)
 	}
@@ -37,6 +45,12 @@ func ConnectDB() {
 	log.Println("✅ Database Connected Successfully!")
 
 	// 4. Auto Migrate (Create tables automatically)
+
+	// 4. Ensure PostGIS extension exists BEFORE migrations (required for geometry types)
+	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS postgis;").Error; err != nil {
+		log.Fatalf("PostGIS extension is required but could not be created: %v\nPlease enable postgis on your hosted DB and re-run the app.", err)
+	}
+
 	err = db.AutoMigrate(
 		&domain.User{},
 		&domain.UserDocument{},

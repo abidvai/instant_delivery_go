@@ -34,11 +34,13 @@ func (r *OrderRepository) CreateOrder(order *domain.Order) error {
 	return nil
 }
 
-// GetOrderByID fetches an order with its customer preloaded.
+// GetOrderByID fetches an order with its customer, pickup address, and drop address preloaded.
 func (r *OrderRepository) GetOrderByID(orderID string) (*domain.Order, error) {
 	var order domain.Order
 	err := r.db.
 		Preload("Customer").
+		Preload("PickupAddress").
+		Preload("DropAddress").
 		Where("id = ?", orderID).
 		First(&order).Error
 	if err != nil {

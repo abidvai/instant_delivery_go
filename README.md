@@ -87,19 +87,26 @@ instant_delivery_go/
 
 ### 🛵 Rider (Protected)
 
-| Method | Endpoint                                   | Description                   |
-| ------ | ------------------------------------------ | ----------------------------- |
-| POST   | `/api/rider/apply-verification`            | Submit verification documents |
-| POST   | `/api/rider/orders/:order_id/pickup`       | Confirm parcel pickup         |
-| POST   | `/api/rider/orders/:order_id/generate-otp` | Generate delivery OTP         |
-| POST   | `/api/rider/orders/:order_id/verify-otp`   | Verify delivery OTP           |
+| Method | Endpoint                                    | Description                                          |
+| ------ | -------------------------------------------- | ----------------------------------------------------- |
+| POST   | `/api/rider/apply-verification`             | Submit verification documents                        |
+| GET    | `/api/rider/profile`                        | Get rider profile (status, rating, vehicle, wallet)   |
+| PUT    | `/api/rider/profile`                        | Update online status and/or vehicle info              |
+| GET    | `/api/rider/orders/history`                 | Rider's order history (filter by status, paginated)  |
+| POST   | `/api/rider/orders/:order_id/pickup`        | Confirm parcel pickup                                 |
+| POST   | `/api/rider/orders/:order_id/generate-otp`  | Generate delivery OTP                                 |
+| POST   | `/api/rider/orders/:order_id/verify-otp`    | Verify delivery OTP                                   |
 
 ### 📦 Orders (Protected)
 
-| Method | Endpoint                      | Description           |
-| ------ | ----------------------------- | --------------------- |
-| POST   | `/api/orders`                 | Create a new order    |
-| POST   | `/api/orders/:order_id/claim` | Rider claims an order |
+| Method | Endpoint                      | Description                                            |
+| ------ | ----------------------------- | ------------------------------------------------------- |
+| POST   | `/api/orders`                 | Create a new order                                     |
+| POST   | `/api/orders/:order_id/claim` | Rider claims an order                                  |
+| POST   | `/api/orders/:order_id/rate`  | Customer rates the rider of a DELIVERED order          |
+| GET    | `/api/orders/history`         | Customer's order history (filter by status, paginated) |
+
+`GET /api/orders/history` and `GET /api/rider/orders/history` accept `?status=active|completed|<RAW_STATUS>&limit=10&offset=0`.
 
 ### 🛡️ Admin (Protected)
 
@@ -111,9 +118,9 @@ instant_delivery_go/
 
 ### 🔴 WebSocket
 
-| Protocol | Endpoint    | Description                                  |
-| -------- | ----------- | -------------------------------------------- |
-| WS       | `/ws/rider` | Live order feed for riders (auth via header) |
+| Protocol | Endpoint      | Description                                                          |
+| -------- | ------------- | ---------------------------------------------------------------------|
+| WS       | `/ws/connect` | Real-time feed for riders, customers & shop owners (auth via header) |
 
 ---
 
@@ -262,7 +269,7 @@ curl -X POST http://localhost:8080/api/orders \
 go run ./tools/gen_token
 
 # connect
-websocat "ws://localhost:8080/ws/rider?token=<ACCESS_TOKEN>"
+websocat "ws://localhost:8080/ws/connect?token=<ACCESS_TOKEN>"
 ```
 
 3. Environment variables
@@ -395,10 +402,10 @@ go run ./tools/gen_token
 
 ```bash
 # using websocat
-websocat "ws://localhost:8080/ws/rider?token=<ACCESS_TOKEN>"
+websocat "ws://localhost:8080/ws/connect?token=<ACCESS_TOKEN>"
 
 # using wscat (npm)
-wscat -c "ws://localhost:8080/ws/rider?token=<ACCESS_TOKEN>"
+wscat -c "ws://localhost:8080/ws/connect?token=<ACCESS_TOKEN>"
 ```
 
 3. Create an order as an authenticated customer (REST). Each new order triggers a `NEW_ORDER` message broadcast to connected riders.
@@ -421,37 +428,77 @@ JWT tokens are issued on login. Use the `/refresh` endpoint to get a new access 
 
 ---
 
-## 📡 WebSocket — Live Order Feed
+## 📡 WebSocket — Real-time Feed
 
-Riders connect via WebSocket to receive real-time order notifications.
+Riders, customers, and shop owners all connect through the **same** endpoint. Role
+(`rider` vs `customer`) is derived from the JWT, not from the URL.
 
-**Endpoint:** `ws://localhost:8080/ws/rider`
+**Endpoint:** `ws://localhost:8080/ws/connect`
 
-Token is passed in the `Authorization` **header** — never in the URL (query params are logged by servers and proxies).
+Token is passed in the `Authorization` **header** — never in the URL (query params are logged by servers and proxies). In non-release mode (`GIN_MODE != release`) a `?token=` query param fallback is also accepted, purely so tools like Postman (which can't send custom headers on the WS handshake) can connect during dev.
 
 ```dart
 // Flutter (dart:io)
 final socket = await WebSocket.connect(
-  'ws://host/ws/rider',
+  'ws://host/ws/connect',
   headers: {'Authorization': 'Bearer $accessToken'},
 );
 ```
 
-```javascript
-// Browser (if needed) — use a ticket-based approach since browsers
-// do not support custom headers on WebSocket connections.
-// 1. GET /api/ws-ticket  → { ticket: "short-lived-token" }
-// 2. ws://host/ws/rider?ticket=<ticket>  (ticket expires in 30s)
+```bash
+# Dev-only — websocat / wscat (no custom header support)
+websocat "ws://localhost:8080/ws/connect?token=<ACCESS_TOKEN>"
 ```
 
-Once connected, the server pushes new orders as JSON:
+```javascript
+// Browser — ticket-based approach since browsers cannot send custom
+// headers during the WS handshake. NOT YET IMPLEMENTED — see TODO below.
+// 1. GET /api/ws-ticket  → { ticket: "short-lived-token" }
+// 2. ws://host/ws/connect?ticket=<ticket>  (ticket expires in 30s)
+```
+
+Every message uses the same envelope: `{ "type": "...", "payload": { ... } }`.
+
+### Server → Client messages
+
+| Type                     | Sent to              | When                                                  |
+| ------------------------ | --------------------- | ------------------------------------------------------ |
+| `NEW_ORDER`              | All online riders     | A customer creates an order                            |
+| `ORDER_CLAIMED`          | All online riders     | Any rider claims an order (so others drop it from feed) |
+| `ORDER_CLAIMED_BY_RIDER` | The order's customer  | A rider claims their order (includes rider + vehicle info) |
+| `ORDER_PICKED_UP`        | The order's customer  | Rider confirms pickup                                  |
+| `DELIVERY_OTP_GENERATED` | The order's customer  | Rider requests the delivery OTP (also sent via SMS)    |
+| `ORDER_DELIVERED`        | The order's customer  | Rider verifies the OTP successfully                    |
+| `RIDER_LOCATION_UPDATE`  | The order's customer  | Rider sends `UPDATE_LOCATION` while on an active order  |
+
+### Client → Server messages
+
+| Type              | Sent by | Payload                                          | Effect                                                          |
+| ----------------- | ------- | ------------------------------------------------- | ---------------------------------------------------------------- |
+| `UPDATE_LOCATION` | Rider   | `{ "lat": 23.8, "lng": 90.4, "order_id": "..." }` | Persists rider's location; if `order_id` is set, relays it to that order's customer as `RIDER_LOCATION_UPDATE` |
+
+Example push:
 
 ```json
 {
-  "type": "new_order",
-  "payload": { "order_id": "...", "pickup_lat": 23.8, "pickup_lng": 90.4, ... }
+  "type": "NEW_ORDER",
+  "payload": { "order_id": "...", "pickup_lat": 23.8, "pickup_lng": 90.4, "parcel_type": "small", "price": 120 }
 }
 ```
+
+---
+
+## 🚧 WebSocket — What's left to do
+
+The order flow over WS works end-to-end, but the following are still open:
+
+- [ ] **Sync `is_online` on disconnect** — `Client` is removed from the `Hub` on disconnect (`Unregister`), but the rider's `is_online` flag in Postgres is only flipped via an explicit `PUT /api/rider/profile`. A crashed app / dropped connection leaves the DB saying the rider is online when they're not reachable.
+- [ ] **Browser ticket auth** — `/api/ws-ticket` is referenced in the docs/snippets above but does not exist yet. Needed before any browser (non-Flutter) client can connect, since browsers can't set custom headers on the WS handshake.
+- [ ] **Lock down origin checking** — `ServeWS` currently accepts the upgrade with `InsecureSkipVerify: true` (see `internal/websocket/handler.go`). Needs `OriginPatterns` set to the real frontend origin(s) before going to production.
+- [ ] **Heartbeat / dead-connection cleanup** — no ping/pong or idle timeout; a half-open TCP connection (phone sleep, lost signal) stays registered in the `Hub` until the next failed write.
+- [ ] **Geo-filtered `NEW_ORDER` broadcast** — `CreateOrder` currently broadcasts to *every* online rider (`BroadcastToRiders`), not just nearby ones, even though the API response says "broadcast to nearby riders." `pkg/geo` exists but is still empty.
+- [ ] **Order cancellation over WS** — there's no `CANCEL_ORDER` message; if a customer cancels, riders currently have no way to know the order disappeared from the marketplace.
+- [ ] **Horizontal scaling** — `Hub` keeps clients in an in-process `map[string]*Client`. Fine for a single instance; needs a shared layer (Redis pub/sub or similar) before running more than one API instance behind a load balancer.
 
 ---
 
@@ -474,13 +521,14 @@ Dependency injection is done centrally in `internal/app/app.go`.
 
 ## 📌 Planned Features
 
-- [ ] Real-time rider location tracking
+- [x] Real-time rider location tracking (basic version live — see [WebSocket TODO](#-websocket--whats-left-to-do) for remaining gaps)
 - [ ] Surge pricing zones
 - [ ] Promo code system
 - [ ] bKash payment integration
 - [ ] In-app chat (Customer ↔ Rider)
 - [ ] Admin dashboard APIs
 - [ ] Route optimization
+- [ ] Order cancellation flow
 
 ---
 

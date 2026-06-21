@@ -53,7 +53,7 @@ func ConnectDB() {
 
 	err = db.AutoMigrate(
 		&domain.User{},
-		&domain.UserDocument{},
+		&domain.RiderDocument{},
 		&domain.Address{},
 		&domain.Rider{},
 		&domain.Vehicle{},

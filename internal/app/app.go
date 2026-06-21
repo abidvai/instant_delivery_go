@@ -50,7 +50,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	// 2. Services — receive interfaces, not concrete types
 	a.authService = service.NewAuthService(a.userRepo)
 	a.userService = service.NewUserService(a.userRepo)
-	a.riderService = service.NewRiderService(a.riderRepo, a.userRepo)
+	a.riderService = service.NewRiderService(a.riderRepo, a.userRepo, hub)
 	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, hub)
 
 	// 3. Handlers — receive services
@@ -95,6 +95,9 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 	rider.Use(middleware.AuthMiddleware())
 	{
 		rider.POST("/apply-verification", a.riderHandler.ApplyVerification)
+		rider.GET("/profile", a.riderHandler.GetProfile)
+		rider.PUT("/profile", a.riderHandler.UpdateProfile)
+		rider.GET("/orders/history", a.orderHandler.GetRiderOrderHistory)
 
 		// Delivery OTP flow
 		rider.POST("/orders/:order_id/pickup", a.riderHandler.ConfirmPickup)
@@ -108,10 +111,12 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 	{
 		orders.POST("", a.orderHandler.CreateOrder)
 		orders.POST("/:order_id/claim", a.orderHandler.ClaimOrder)
+		orders.POST("/:order_id/rate", a.orderHandler.RateRider)
+		orders.GET("/history", a.orderHandler.GetCustomerOrderHistory)
 	}
 
 	// ── WebSocket ──────────────────────────────────────────────────────────────
-	// Riders connect here to receive live order feed
-	// GET /ws/rider?token=<jwt>
-	router.GET("/ws/rider", ws.ServeWS(a.hub))
+	// Riders and Customers connect here for real-time notifications/tracking
+	// GET /ws/connect?token=<jwt>
+	router.GET("/ws/connect", ws.ServeWS(a.hub))
 }

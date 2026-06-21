@@ -15,12 +15,12 @@ type Order struct {
 	PickupLng       float64    `gorm:"not null" json:"pickup_lng"`
 	// PickupLocation stores PostGIS POINT for pickup (SRID 4326)
 	// Marked read-only so GORM doesn't try to insert empty strings into geometry.
-	PickupLocation *string `gorm:"->;type:geometry(POINT,4326)" json:"pickup_location"`
+	PickupLocation *string `gorm:"->;type:geometry(POINT,4326)" json:"-"`
 	DropLat        float64 `gorm:"not null" json:"drop_lat"`
 	DropLng        float64 `gorm:"not null" json:"drop_lng"`
 	// DropLocation stores PostGIS POINT for dropoff (SRID 4326)
 	// Marked read-only so GORM doesn't try to insert empty strings into geometry.
-	DropLocation    *string    `gorm:"->;type:geometry(POINT,4326)" json:"drop_location"`
+	DropLocation    *string    `gorm:"->;type:geometry(POINT,4326)" json:"-"`
 	ParcelType      string     `gorm:"type:varchar" json:"parcel_type"`
 	Weight          float64    `json:"weight"`
 	Description     string     `gorm:"type:text" json:"description"`
@@ -33,6 +33,8 @@ type Order struct {
 	PromoID         *uuid.UUID `gorm:"type:uuid" json:"promo_id"`
 	DiscountAmount  float64    `gorm:"type:decimal(10,2);default:0" json:"discount_amount"`
 	FinalPrice      float64    `gorm:"type:decimal(10,2)" json:"final_price"`
+	RiderRating     *float64   `gorm:"type:decimal(3,2)" json:"rider_rating,omitempty"`
+	RiderReview     string     `gorm:"type:text" json:"rider_review,omitempty"`
 	CreatedAt       time.Time  `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt       time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
 
@@ -40,6 +42,7 @@ type Order struct {
 	PickupAddress *Address `gorm:"foreignKey:PickupAddressID" json:"pickup_address,omitempty"`
 	DropAddress   *Address `gorm:"foreignKey:DropAddressID" json:"drop_address,omitempty"`
 	Payment       *Payment `gorm:"foreignKey:OrderID" json:"payment,omitempty"`
+	Claim         *OrderClaim `gorm:"foreignKey:OrderID" json:"claim,omitempty"`
 }
 
 type OrderClaim struct {

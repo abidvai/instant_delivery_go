@@ -3,11 +3,12 @@ package domain
 import "time"
 
 type SignupRequest struct {
-	Name     string `json:"name" binding:"required"`
-	Phone    string `json:"phone" binding:"required"`
-	Email    string `json:"email"`
-	Password string `json:"password" binding:"required,min=6"`
-	Role     Role   `json:"role" binding:"required,oneof=customer rider shop_owner admin"`
+	Name         string `json:"name" binding:"required"`
+	Phone        string `json:"phone" binding:"required"`
+	Email        string `json:"email"`
+	Password     string `json:"password" binding:"required,min=6"`
+	Role         Role   `json:"role" binding:"required,oneof=customer rider shop_owner admin"`
+	ProfilePhoto string `json:"profile_photo"`
 }
 
 type LoginRequest struct {

@@ -126,7 +126,7 @@ func (r *OrderRepository) GetOrderClaimByRiderAndOrder(riderUserID uuid.UUID, or
 // GetRiderByUserID returns the Rider profile for a given user UUID.
 func (r *OrderRepository) GetRiderByUserID(userID uuid.UUID) (*domain.Rider, error) {
 	var rider domain.Rider
-	err := r.db.Where("user_id = ?", userID).First(&rider).Error
+	err := r.db.Preload("User").Preload("Vehicles").Where("user_id = ?", userID).First(&rider).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -140,3 +140,97 @@ func (r *OrderRepository) GetRiderByUserID(userID uuid.UUID) (*domain.Rider, err
 func (r *OrderRepository) AppendOrderEvent(event *domain.OrderEvent) error {
 	return r.db.Create(event).Error
 }
+
+func (r *OrderRepository) UpdateRider(rider *domain.Rider) error {
+	return r.db.Save(rider).Error
+}
+
+func (r *OrderRepository) GetOrderClaimByOrderID(orderID string) (*domain.OrderClaim, error) {
+	var claim domain.OrderClaim
+	err := r.db.Where("order_id = ? AND status = ?", orderID, "CLAIMED").First(&claim).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &claim, nil
+}
+
+func (r *OrderRepository) SaveOrder(order *domain.Order) error {
+	return r.db.Save(order).Error
+}
+
+func (r *OrderRepository) CalculateRiderAverageRating(riderID uuid.UUID) (float64, error) {
+	var result struct {
+		AvgRating float64
+	}
+	err := r.db.Table("orders").
+		Joins("join order_claims on orders.id = order_claims.order_id").
+		Where("order_claims.rider_id = ? AND orders.rider_rating IS NOT NULL", riderID).
+		Select("COALESCE(AVG(orders.rider_rating), 5.0) as avg_rating").
+		Scan(&result).Error
+	if err != nil {
+		return 5.0, err
+	}
+	return result.AvgRating, nil
+}
+
+func (r *OrderRepository) GetRiderByID(riderID uuid.UUID) (*domain.Rider, error) {
+	var rider domain.Rider
+	err := r.db.Where("id = ?", riderID).First(&rider).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &rider, nil
+}
+
+func (r *OrderRepository) GetCustomerOrderHistory(customerID uuid.UUID, statuses []string, limit, offset int) ([]domain.Order, error) {
+	var orders []domain.Order
+	query := r.db.Model(&domain.Order{}).
+		Where("customer_id = ?", customerID).
+		Preload("Claim.Rider.User").
+		Order("created_at DESC")
+
+	if len(statuses) > 0 {
+		query = query.Where("status IN ?", statuses)
+	}
+
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
+	if offset > 0 {
+		query = query.Offset(offset)
+	}
+
+	err := query.Find(&orders).Error
+	return orders, err
+}
+
+func (r *OrderRepository) GetRiderOrderHistory(riderID uuid.UUID, statuses []string, limit, offset int) ([]domain.Order, error) {
+	var orders []domain.Order
+	query := r.db.Model(&domain.Order{}).
+		Where("id IN (SELECT order_id FROM order_claims WHERE rider_id = ?)", riderID).
+		Preload("Customer").
+		Preload("Claim").
+		Order("created_at DESC")
+
+	if len(statuses) > 0 {
+		query = query.Where("status IN ?", statuses)
+	}
+
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
+	if offset > 0 {
+		query = query.Offset(offset)
+	}
+
+	err := query.Find(&orders).Error
+	return orders, err
+}
+
+

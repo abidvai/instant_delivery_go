@@ -47,6 +47,7 @@ func (s *AuthService) Signup(req *domain.SignupRequest) (map[string]string, erro
 		Email:           req.Email,
 		Password:        string(hashedPassword),
 		Role:            req.Role,
+		ProfilePhoto:    req.ProfilePhoto,
 		Status:          "pending",
 		IsPhoneVerified: false,
 	}

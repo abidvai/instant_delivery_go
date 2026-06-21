@@ -116,5 +116,18 @@ func (h *UserHandler) VerifyRider(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, http.StatusOK, "Rider verification status updated", user)
+	response.Success(c, http.StatusOK, "Rider verification status updated", gin.H{
+		"id":                  user.ID,
+		"name":                user.Name,
+		"phone":               user.Phone,
+		"email":               user.Email,
+		"is_email_verified":    user.IsEmailVerified,
+		"is_phone_verified":    user.IsPhoneVerified,
+		"verification_status": user.VerificationStatus,
+		"profile_photo":       user.ProfilePhoto,
+		"status":              user.Status,
+		"role":                user.Role,
+		"created_at":          user.CreatedAt,
+		"updated_at":          user.UpdatedAt,
+	})
 }

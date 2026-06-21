@@ -16,11 +16,11 @@ type UserRepo interface {
 	GetUserProfile(id string) (*domain.User, error)
 	UpdateUser(user *domain.User) error
 	ReplaceAddresses(user *domain.User, addresses []domain.Address) error
-	ReplaceDocuments(user *domain.User, docs []domain.UserDocument) error
-	CreateUserDocument(doc *domain.UserDocument) error
+	ReplaceDocuments(user *domain.User, docs []domain.RiderDocument) error
+	CreateRiderDocument(doc *domain.RiderDocument) error
 	GetPendingRiders() ([]domain.User, error)
-	GetUserDocument(docID string) (*domain.UserDocument, error)
-	UpdateUserDocument(doc *domain.UserDocument) error
+	GetRiderDocument(docID string) (*domain.RiderDocument, error)
+	UpdateRiderDocument(doc *domain.RiderDocument) error
 }
 
 // RiderRepo defines all DB operations specific to riders.
@@ -28,6 +28,9 @@ type RiderRepo interface {
 	CreateRider(rider *domain.Rider) error
 	GetRiderByUserID(userID string) (*domain.Rider, error)
 	CreateVehicle(vehicle *domain.Vehicle) error
+	UpdateRider(rider *domain.Rider) error
+	UpdateVehicle(vehicle *domain.Vehicle) error
+	HasActiveOrders(riderID uuid.UUID) (bool, error)
 }
 
 // OrderRepo defines all DB operations for orders, claims, and events.
@@ -42,4 +45,11 @@ type OrderRepo interface {
 	// GetRiderByUserID fetches the rider profile for a given user UUID.
 	GetRiderByUserID(userID uuid.UUID) (*domain.Rider, error)
 	AppendOrderEvent(event *domain.OrderEvent) error
+	UpdateRider(rider *domain.Rider) error
+	GetOrderClaimByOrderID(orderID string) (*domain.OrderClaim, error)
+	SaveOrder(order *domain.Order) error
+	CalculateRiderAverageRating(riderID uuid.UUID) (float64, error)
+	GetRiderByID(riderID uuid.UUID) (*domain.Rider, error)
+	GetCustomerOrderHistory(customerID uuid.UUID, statuses []string, limit, offset int) ([]domain.Order, error)
+	GetRiderOrderHistory(riderID uuid.UUID, statuses []string, limit, offset int) ([]domain.Order, error)
 }

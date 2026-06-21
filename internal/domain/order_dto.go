@@ -1,5 +1,7 @@
 package domain
 
+import "time"
+
 // CreateOrderRequest is submitted by a customer to create a new delivery order.
 type CreateOrderRequest struct {
 	PickupAddressID string  `json:"pickup_address_id"` // optional — saved address ID
@@ -18,3 +20,38 @@ type CreateOrderRequest struct {
 type VerifyDeliveryOTPRequest struct {
 	OTP string `json:"otp" binding:"required,len=4"`
 }
+
+type RateRiderRequest struct {
+	Rating float64 `json:"rating" binding:"required,min=1,max=5"`
+	Review string  `json:"review"`
+}
+
+type OrderHistoryItemDTO struct {
+	OrderID         string           `json:"order_id"`
+	Status          string           `json:"status"`
+	Price           float64          `json:"price"`
+	FinalPrice      float64          `json:"final_price"`
+	ParcelType      string           `json:"parcel_type"`
+	Weight          float64          `json:"weight"`
+	Description     string           `json:"description"`
+	PaymentMethod   string           `json:"payment_method"`
+	PickupLat       float64          `json:"pickup_lat"`
+	PickupLng       float64          `json:"pickup_lng"`
+	DropLat         float64          `json:"drop_lat"`
+	DropLng         float64          `json:"drop_lng"`
+	CreatedAt       time.Time        `json:"created_at"`
+	UpdatedAt       time.Time        `json:"updated_at"`
+	RiderRating     *float64         `json:"rider_rating,omitempty"`
+	RiderReview     string           `json:"rider_review,omitempty"`
+	Partner         *OrderPartnerDTO `json:"partner,omitempty"`
+}
+
+type OrderPartnerDTO struct {
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	Phone        string  `json:"phone"`
+	ProfilePhoto string  `json:"profile_photo"`
+	Rating       float64 `json:"rating,omitempty"` // populated only for riders
+}
+
+

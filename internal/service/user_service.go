@@ -60,9 +60,9 @@ func (s *UserService) UpdateProfile(userID string, req *domain.UpdateProfileRequ
 	}
 
 	if req.Documents != nil {
-		var docs []domain.UserDocument
+		var docs []domain.RiderDocument
 		for _, d := range req.Documents {
-			docs = append(docs, domain.UserDocument{
+			docs = append(docs, domain.RiderDocument{
 				UserID:  user.ID,
 				Type:    d.Type,
 				FileURL: d.FileURL,
@@ -84,8 +84,8 @@ func (s *UserService) GetPendingRiders() ([]domain.User, error) {
 	return s.userRepo.GetPendingRiders()
 }
 
-func (s *UserService) ReviewDocument(docID string, req *domain.DocumentReviewRequest) (*domain.UserDocument, error) {
-	doc, err := s.userRepo.GetUserDocument(docID)
+func (s *UserService) ReviewDocument(docID string, req *domain.DocumentReviewRequest) (*domain.RiderDocument, error) {
+	doc, err := s.userRepo.GetRiderDocument(docID)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,7 @@ func (s *UserService) ReviewDocument(docID string, req *domain.DocumentReviewReq
 		return nil, errors.New("document not found")
 	}
 	doc.Status = req.Status
-	if err = s.userRepo.UpdateUserDocument(doc); err != nil {
+	if err = s.userRepo.UpdateRiderDocument(doc); err != nil {
 		return nil, err
 	}
 	return doc, nil

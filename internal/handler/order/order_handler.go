@@ -2,6 +2,7 @@ package order
 
 import (
 	"net/http"
+	"strconv"
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/service"
@@ -70,4 +71,121 @@ func (h *OrderHandler) ClaimOrder(c *gin.Context) {
 	}
 
 	response.Success(c, http.StatusOK, "Order claimed successfully! Head to the pickup location.", nil)
+}
+
+// RateRider — called by customer to rate the rider of a completed order.
+// POST /api/orders/:order_id/rate
+func (h *OrderHandler) RateRider(c *gin.Context) {
+	customerUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	role, _ := c.Get("role")
+	if role.(string) != "customer" && role.(string) != "shop_owner" {
+		response.Error(c, http.StatusForbidden, "Only customers or shop owners can rate riders", nil)
+		return
+	}
+
+	orderID := c.Param("order_id")
+	if orderID == "" {
+		response.Error(c, http.StatusBadRequest, "order_id is required", nil)
+		return
+	}
+
+	var req domain.RateRiderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	if err := h.orderService.RateRider(customerUserID.(string), orderID, &req); err != nil {
+		status := http.StatusBadRequest
+		errMsg := err.Error()
+		switch errMsg {
+		case "order not found":
+			status = http.StatusNotFound
+		case "only the customer who placed this order can rate the rider":
+			status = http.StatusForbidden
+		case "you have already rated the rider for this order":
+			status = http.StatusConflict
+		}
+		response.Error(c, status, errMsg, nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Rider rated successfully", nil)
+}
+
+// GetCustomerOrderHistory retrieves the order history of the authenticated customer.
+// GET /api/orders/history
+func (h *OrderHandler) GetCustomerOrderHistory(c *gin.Context) {
+	customerUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	statusFilter := c.Query("status")
+	limitVal := c.DefaultQuery("limit", "10")
+	offsetVal := c.DefaultQuery("offset", "0")
+
+	limit, err := strconv.Atoi(limitVal)
+	if err != nil || limit < 0 {
+		limit = 10
+	}
+	offset, err := strconv.Atoi(offsetVal)
+	if err != nil || offset < 0 {
+		offset = 0
+	}
+
+	history, err := h.orderService.GetCustomerOrderHistory(customerUserID.(string), statusFilter, limit, offset)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Customer order history fetched successfully", history)
+}
+
+// GetRiderOrderHistory retrieves the order history of the authenticated rider.
+// GET /api/rider/orders/history
+func (h *OrderHandler) GetRiderOrderHistory(c *gin.Context) {
+	riderUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	role, _ := c.Get("role")
+	if role.(string) != "rider" {
+		response.Error(c, http.StatusForbidden, "Only riders can access rider order history", nil)
+		return
+	}
+
+	statusFilter := c.Query("status")
+	limitVal := c.DefaultQuery("limit", "10")
+	offsetVal := c.DefaultQuery("offset", "0")
+
+	limit, err := strconv.Atoi(limitVal)
+	if err != nil || limit < 0 {
+		limit = 10
+	}
+	offset, err := strconv.Atoi(offsetVal)
+	if err != nil || offset < 0 {
+		offset = 0
+	}
+
+	history, err := h.orderService.GetRiderOrderHistory(riderUserID.(string), statusFilter, limit, offset)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if err.Error() == "rider profile not found" {
+			status = http.StatusNotFound
+		}
+		response.Error(c, status, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Rider order history fetched successfully", history)
 }

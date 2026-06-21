@@ -40,6 +40,6 @@ func main() {
 		port = "8080"
 	}
 	log.Printf("🚀 Server starting on port %s", port)
-	log.Printf("📡 WebSocket: ws://localhost:%s/ws/rider  (Auth: Authorization header)", port)
+	log.Printf("📡 WebSocket: ws://localhost:%s/ws/connect  (Auth: Authorization header)", port)
 	router.Run(":" + port)
 }

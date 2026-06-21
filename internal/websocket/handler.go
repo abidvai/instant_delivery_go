@@ -79,11 +79,16 @@ func ServeWS(hub *Hub) gin.HandlerFunc {
 			return
 		}
 
-		// 5. Only riders can join the order feed
+		// 5. Check role (allow riders, customers, and shop owners)
 		role, _ := claims["role"].(string)
-		if role != "rider" {
-			c.JSON(http.StatusForbidden, gin.H{"error": "only riders can connect to the order feed"})
+		if role != "rider" && role != "customer" && role != "shop_owner" {
+			c.JSON(http.StatusForbidden, gin.H{"error": "unsupported role for real-time connection"})
 			return
+		}
+
+		clientRole := "customer"
+		if role == "rider" {
+			clientRole = "rider"
 		}
 
 		// 6. Upgrade HTTP → WebSocket
@@ -94,8 +99,8 @@ func ServeWS(hub *Hub) gin.HandlerFunc {
 			return
 		}
 
-		// 7. Register rider client with the hub
-		client := NewClient(userID, conn, hub)
+		// 7. Register client with the hub
+		client := NewClient(userID, clientRole, conn, hub)
 		hub.Register(client)
 
 		ctx := c.Request.Context()

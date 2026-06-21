@@ -90,6 +90,41 @@ func (s *OrderService) ClaimOrder(riderUserID string, orderID string) error {
 		Note:      "Rider claimed the order from the marketplace.",
 	})
 
+	// Send real-time notification to customer
+	order, err := s.orderRepo.GetOrderByID(orderID)
+	if err == nil && order != nil {
+		payloadData := map[string]interface{}{
+			"order_id": orderID,
+			"rider_id": rider.ID.String(),
+		}
+
+		if rider.User != nil {
+			payloadData["rider"] = map[string]interface{}{
+				"name":          rider.User.Name,
+				"phone":         rider.User.Phone,
+				"profile_photo": rider.User.ProfilePhoto,
+				"rating":        rider.Rating,
+			}
+		}
+
+		if len(rider.Vehicles) > 0 {
+			v := rider.Vehicles[0]
+			payloadData["vehicle"] = map[string]interface{}{
+				"type":         v.Type,
+				"brand":        v.Brand,
+				"model":        v.Model,
+				"plate_number": v.PlateNumber,
+			}
+		}
+
+		payloadBytes, _ := json.Marshal(payloadData)
+
+		s.hub.SendToUser(order.CustomerID.String(), ws.Message{
+			Type:    "ORDER_CLAIMED_BY_RIDER",
+			Payload: json.RawMessage(payloadBytes),
+		})
+	}
+
 	s.broadcastOrderClaimed(orderID)
 	return nil
 }
@@ -124,6 +159,12 @@ func (s *OrderService) ConfirmPickup(riderUserID string, orderID string) error {
 		ActorID:   &actorUUID,
 		ActorType: "rider",
 		Note:      "Rider confirmed parcel pickup.",
+	})
+
+	// Notify customer in real-time
+	s.hub.SendToUser(order.CustomerID.String(), ws.Message{
+		Type:    "ORDER_PICKED_UP",
+		Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s"}`, orderID)),
 	})
 	return nil
 }
@@ -165,6 +206,13 @@ func (s *OrderService) GenerateDeliveryOTP(riderUserID string, orderID string) e
 	if err := sms.Send(customerPhone, message); err != nil {
 		fmt.Printf("[WARN] OTP generated for order %s but SMS failed: %v\n", orderID, err)
 	}
+
+	// Send real-time notification to customer with the generated OTP code
+	s.hub.SendToUser(order.CustomerID.String(), ws.Message{
+		Type:    "DELIVERY_OTP_GENERATED",
+		Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s","otp":"%s"}`, orderID, code)),
+	})
+
 	return nil
 }
 
@@ -198,6 +246,13 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 	if err := s.orderRepo.UpdateOrderStatus(orderID, "DELIVERED"); err != nil {
 		return err
 	}
+
+	// Increment rider's total deliveries count
+	rider, err := s.orderRepo.GetRiderByUserID(riderUUID)
+	if err == nil && rider != nil {
+		rider.TotalDeliveries++
+		_ = s.orderRepo.UpdateRider(rider)
+	}
 	_ = s.orderRepo.AppendOrderEvent(&domain.OrderEvent{
 		OrderID:   order.ID,
 		EventType: "DELIVERED",
@@ -205,19 +260,27 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 		ActorType: "rider",
 		Note:      "Delivery confirmed via OTP verification.",
 	})
+
+	// Notify customer in real-time
+	s.hub.SendToUser(order.CustomerID.String(), ws.Message{
+		Type:    "ORDER_DELIVERED",
+		Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s"}`, orderID)),
+	})
 	return nil
 }
 
 // ─── Private broadcast helpers ────────────────────────────────────────────────
 
 type newOrderPayload struct {
-	OrderID    string  `json:"order_id"`
-	PickupLat  float64 `json:"pickup_lat"`
-	PickupLng  float64 `json:"pickup_lng"`
-	DropLat    float64 `json:"drop_lat"`
-	DropLng    float64 `json:"drop_lng"`
-	ParcelType string  `json:"parcel_type"`
-	Price      float64 `json:"price"`
+	OrderID     string  `json:"order_id"`
+	PickupLat   float64 `json:"pickup_lat"`
+	PickupLng   float64 `json:"pickup_lng"`
+	DropLat     float64 `json:"drop_lat"`
+	DropLng     float64 `json:"drop_lng"`
+	ParcelType  string  `json:"parcel_type"`
+	Weight      float64 `json:"weight"`
+	Description string  `json:"description"`
+	Price       float64 `json:"price"`
 }
 
 type orderClaimedPayload struct {
@@ -226,20 +289,22 @@ type orderClaimedPayload struct {
 
 func (s *OrderService) broadcastNewOrder(order *domain.Order) {
 	payload, _ := json.Marshal(newOrderPayload{
-		OrderID:    order.ID.String(),
-		PickupLat:  order.PickupLat,
-		PickupLng:  order.PickupLng,
-		DropLat:    order.DropLat,
-		DropLng:    order.DropLng,
-		ParcelType: order.ParcelType,
-		Price:      order.FinalPrice,
+		OrderID:     order.ID.String(),
+		PickupLat:   order.PickupLat,
+		PickupLng:   order.PickupLng,
+		DropLat:     order.DropLat,
+		DropLng:     order.DropLng,
+		ParcelType:  order.ParcelType,
+		Weight:      order.Weight,
+		Description: order.Description,
+		Price:       order.FinalPrice,
 	})
-	s.hub.BroadcastToAll(ws.Message{Type: "NEW_ORDER", Payload: payload})
+	s.hub.BroadcastToRiders(ws.Message{Type: "NEW_ORDER", Payload: payload})
 }
 
 func (s *OrderService) broadcastOrderClaimed(orderID string) {
 	payload, _ := json.Marshal(orderClaimedPayload{OrderID: orderID})
-	s.hub.BroadcastToAll(ws.Message{Type: "ORDER_CLAIMED", Payload: payload})
+	s.hub.BroadcastToRiders(ws.Message{Type: "ORDER_CLAIMED", Payload: payload})
 }
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
@@ -254,3 +319,176 @@ func (s *OrderService) getCustomerPhone(order *domain.Order) (string, error) {
 	}
 	return customer.Phone, nil
 }
+
+func (s *OrderService) RateRider(customerUserID string, orderID string, req *domain.RateRiderRequest) error {
+	order, err := s.orderRepo.GetOrderByID(orderID)
+	if err != nil || order == nil {
+		return errors.New("order not found")
+	}
+
+	// 1. Verify that only the Customer who created this order can rate it.
+	if order.CustomerID.String() != customerUserID {
+		return errors.New("only the customer who placed this order can rate the rider")
+	}
+
+	// 2. Verify that the order status is DELIVERED.
+	if order.Status != "DELIVERED" {
+		return fmt.Errorf("order is in '%s' state; you can only rate riders for DELIVERED orders", order.Status)
+	}
+
+	// 3. Verify that the order has not been rated yet.
+	if order.RiderRating != nil {
+		return errors.New("you have already rated the rider for this order")
+	}
+
+	// 4. Retrieve the OrderClaim to find which rider delivered the order.
+	claim, err := s.orderRepo.GetOrderClaimByOrderID(orderID)
+	if err != nil || claim == nil {
+		return errors.New("no claim record found for this order")
+	}
+
+	// 5. Update the Order record with the rating and review.
+	order.RiderRating = &req.Rating
+	order.RiderReview = req.Review
+	if err := s.orderRepo.SaveOrder(order); err != nil {
+		return errors.New("failed to save order rating: " + err.Error())
+	}
+
+	// 6. Recalculate rider's average rating and update rider profile.
+	avgRating, err := s.orderRepo.CalculateRiderAverageRating(claim.RiderID)
+	if err == nil {
+		rider, err := s.orderRepo.GetRiderByID(claim.RiderID)
+		if err == nil && rider != nil {
+			rider.Rating = avgRating
+			_ = s.orderRepo.UpdateRider(rider)
+		}
+	}
+
+	return nil
+}
+
+func (s *OrderService) GetCustomerOrderHistory(customerUserID string, statusFilter string, limit, offset int) ([]domain.OrderHistoryItemDTO, error) {
+	custUUID, err := uuid.Parse(customerUserID)
+	if err != nil {
+		return nil, errors.New("invalid customer ID")
+	}
+
+	var statuses []string
+	switch statusFilter {
+	case "active":
+		statuses = []string{"OPEN", "CLAIMED", "PICKED_UP"}
+	case "completed":
+		statuses = []string{"DELIVERED"}
+	case "":
+		// no filter
+	default:
+		statuses = []string{statusFilter}
+	}
+
+	orders, err := s.orderRepo.GetCustomerOrderHistory(custUUID, statuses, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+
+	dtoList := make([]domain.OrderHistoryItemDTO, 0, len(orders))
+	for _, o := range orders {
+		item := domain.OrderHistoryItemDTO{
+			OrderID:       o.ID.String(),
+			Status:        o.Status,
+			Price:         o.Price,
+			FinalPrice:    o.FinalPrice,
+			ParcelType:    o.ParcelType,
+			Weight:        o.Weight,
+			Description:   o.Description,
+			PaymentMethod: o.PaymentMethod,
+			PickupLat:     o.PickupLat,
+			PickupLng:     o.PickupLng,
+			DropLat:       o.DropLat,
+			DropLng:       o.DropLng,
+			CreatedAt:     o.CreatedAt,
+			UpdatedAt:     o.UpdatedAt,
+			RiderRating:   o.RiderRating,
+			RiderReview:   o.RiderReview,
+		}
+
+		if o.Claim != nil && o.Claim.Rider != nil && o.Claim.Rider.User != nil {
+			item.Partner = &domain.OrderPartnerDTO{
+				ID:           o.Claim.Rider.ID.String(),
+				Name:         o.Claim.Rider.User.Name,
+				Phone:        o.Claim.Rider.User.Phone,
+				ProfilePhoto: o.Claim.Rider.User.ProfilePhoto,
+				Rating:       o.Claim.Rider.Rating,
+			}
+		}
+
+		dtoList = append(dtoList, item)
+	}
+
+	return dtoList, nil
+}
+
+func (s *OrderService) GetRiderOrderHistory(riderUserID string, statusFilter string, limit, offset int) ([]domain.OrderHistoryItemDTO, error) {
+	riderUUID, err := uuid.Parse(riderUserID)
+	if err != nil {
+		return nil, errors.New("invalid rider ID")
+	}
+
+	rider, err := s.orderRepo.GetRiderByUserID(riderUUID)
+	if err != nil || rider == nil {
+		return nil, errors.New("rider profile not found")
+	}
+
+	var statuses []string
+	switch statusFilter {
+	case "active":
+		statuses = []string{"CLAIMED", "PICKED_UP"}
+	case "completed":
+		statuses = []string{"DELIVERED"}
+	case "":
+		// no filter
+	default:
+		statuses = []string{statusFilter}
+	}
+
+	orders, err := s.orderRepo.GetRiderOrderHistory(rider.ID, statuses, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+
+	dtoList := make([]domain.OrderHistoryItemDTO, 0, len(orders))
+	for _, o := range orders {
+		item := domain.OrderHistoryItemDTO{
+			OrderID:       o.ID.String(),
+			Status:        o.Status,
+			Price:         o.Price,
+			FinalPrice:    o.FinalPrice,
+			ParcelType:    o.ParcelType,
+			Weight:        o.Weight,
+			Description:   o.Description,
+			PaymentMethod: o.PaymentMethod,
+			PickupLat:     o.PickupLat,
+			PickupLng:     o.PickupLng,
+			DropLat:       o.DropLat,
+			DropLng:       o.DropLng,
+			CreatedAt:     o.CreatedAt,
+			UpdatedAt:     o.UpdatedAt,
+			RiderRating:   o.RiderRating,
+			RiderReview:   o.RiderReview,
+		}
+
+		if o.Customer != nil {
+			item.Partner = &domain.OrderPartnerDTO{
+				ID:           o.Customer.ID.String(),
+				Name:         o.Customer.Name,
+				Phone:        o.Customer.Phone,
+				ProfilePhoto: o.Customer.ProfilePhoto,
+			}
+		}
+
+		dtoList = append(dtoList, item)
+	}
+
+	return dtoList, nil
+}
+
+

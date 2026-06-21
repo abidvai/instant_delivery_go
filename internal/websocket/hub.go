@@ -38,7 +38,7 @@ func (h *Hub) Unregister(client *Client) {
 	delete(h.clients, client.userID)
 }
 
-// BroadcastToAll sends a message to every connected rider.
+// BroadcastToAll sends a message to every connected client (customer, rider, etc.).
 func (h *Hub) BroadcastToAll(msg Message) {
 	data, err := json.Marshal(msg)
 	if err != nil {
@@ -55,8 +55,36 @@ func (h *Hub) BroadcastToAll(msg Message) {
 	}
 }
 
-// SendToRider sends a message to a specific rider by their userID.
-func (h *Hub) SendToRider(userID string, msg Message) {
+// BroadcastToRiders sends a message to all connected clients who have the "rider" role and are online.
+func (h *Hub) BroadcastToRiders(msg Message) {
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, client := range h.clients {
+		if client.role == "rider" && client.isOnline {
+			select {
+			case client.send <- data:
+			default:
+				// Client send buffer is full — skip
+			}
+		}
+	}
+}
+
+// SetRiderOnlineStatus updates the in-memory online status of a rider client if they are connected.
+func (h *Hub) SetRiderOnlineStatus(userID string, isOnline bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if client, ok := h.clients[userID]; ok && client.role == "rider" {
+		client.isOnline = isOnline
+	}
+}
+
+// SendToUser sends a message to a specific connected user (rider or customer) by their userID.
+func (h *Hub) SendToUser(userID string, msg Message) {
 	data, err := json.Marshal(msg)
 	if err != nil {
 		return
@@ -71,7 +99,7 @@ func (h *Hub) SendToRider(userID string, msg Message) {
 	}
 }
 
-// ConnectedCount returns how many riders are currently connected.
+// ConnectedCount returns how many clients are currently connected.
 func (h *Hub) ConnectedCount() int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()

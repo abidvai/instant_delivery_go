@@ -37,7 +37,21 @@ func (h *RiderHandler) ApplyVerification(c *gin.Context) {
 
 	err := h.riderService.ApplyVerification(userID.(string), &req)
 	if err != nil {
-		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		status := http.StatusInternalServerError
+		errMsg := err.Error()
+
+		switch errMsg {
+		case "user not found":
+			status = http.StatusNotFound
+		case "only riders can apply for verification":
+			status = http.StatusForbidden
+		case "rider is already verified",
+			"verification application is already pending review",
+			"vehicle plate number is already registered":
+			status = http.StatusConflict
+		}
+
+		response.Error(c, status, errMsg, nil)
 		return
 	}
 
@@ -121,3 +135,59 @@ func (h *RiderHandler) VerifyDeliveryOTP(c *gin.Context) {
 
 	response.Success(c, http.StatusOK, "Delivery confirmed successfully!", nil)
 }
+
+// GetProfile fetches the rider's profile details.
+// GET /api/rider/profile
+func (h *RiderHandler) GetProfile(c *gin.Context) {
+	riderUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	profile, err := h.riderService.GetRiderProfile(riderUserID.(string))
+	if err != nil {
+		status := http.StatusInternalServerError
+		if err.Error() == "rider profile not found" {
+			status = http.StatusNotFound
+		}
+		response.Error(c, status, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Rider profile retrieved successfully", domain.MapToRiderProfileResponse(profile))
+}
+
+// UpdateProfile updates the rider's online status and/or vehicle details.
+// PUT /api/rider/profile
+func (h *RiderHandler) UpdateProfile(c *gin.Context) {
+	riderUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	var req domain.UpdateRiderProfileRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	profile, err := h.riderService.UpdateRiderProfile(riderUserID.(string), &req)
+	if err != nil {
+		status := http.StatusInternalServerError
+		errMsg := err.Error()
+		if errMsg == "rider profile not found" {
+			status = http.StatusNotFound
+		} else if errMsg == "vehicle plate number is already registered" {
+			status = http.StatusConflict
+		} else if errMsg == "cannot go offline while you have active orders in progress" {
+			status = http.StatusBadRequest
+		}
+		response.Error(c, status, errMsg, nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Rider profile updated successfully", domain.MapToRiderProfileResponse(profile))
+}
+

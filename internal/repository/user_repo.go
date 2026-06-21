@@ -78,11 +78,11 @@ func (r *UserRepository) ReplaceAddresses(user *domain.User, addresses []domain.
 	return nil
 }
 
-func (r *UserRepository) ReplaceDocuments(user *domain.User, docs []domain.UserDocument) error {
+func (r *UserRepository) ReplaceDocuments(user *domain.User, docs []domain.RiderDocument) error {
 	return r.db.Model(user).Association("Documents").Replace(docs)
 }
 
-func (r *UserRepository) CreateUserDocument(doc *domain.UserDocument) error {
+func (r *UserRepository) CreateRiderDocument(doc *domain.RiderDocument) error {
 	return r.db.Create(doc).Error
 }
 
@@ -92,8 +92,8 @@ func (r *UserRepository) GetPendingRiders() ([]domain.User, error) {
 	return riders, err
 }
 
-func (r *UserRepository) GetUserDocument(docID string) (*domain.UserDocument, error) {
-	var doc domain.UserDocument
+func (r *UserRepository) GetRiderDocument(docID string) (*domain.RiderDocument, error) {
+	var doc domain.RiderDocument
 	err := r.db.Where("id = ?", docID).First(&doc).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -104,6 +104,6 @@ func (r *UserRepository) GetUserDocument(docID string) (*domain.UserDocument, er
 	return &doc, nil
 }
 
-func (r *UserRepository) UpdateUserDocument(doc *domain.UserDocument) error {
+func (r *UserRepository) UpdateRiderDocument(doc *domain.RiderDocument) error {
 	return r.db.Save(doc).Error
 }

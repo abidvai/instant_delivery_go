@@ -54,3 +54,17 @@ type RiderLocation struct {
 
 	Rider *Rider `gorm:"foreignKey:RiderID" json:"rider,omitempty"`
 }
+
+type RiderDocument struct {
+	ID             uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	UserID         uuid.UUID `gorm:"type:uuid;not null" json:"user_id"`
+	Type           string    `gorm:"type:varchar;not null" json:"type"`
+	FileURL        string    `gorm:"type:text;not null" json:"file_url"`
+	DocumentNumber string    `gorm:"type:varchar" json:"document_number"` // e.g. NID number, license number
+	Status         string    `gorm:"type:varchar;default:'pending'" json:"status"`
+	CreatedAt      time.Time `gorm:"autoCreateTime" json:"created_at"`
+
+	User *User `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
+

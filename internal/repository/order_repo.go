@@ -200,7 +200,7 @@ func (r *OrderRepository) CalculateRiderAverageRating(riderID uuid.UUID) (float6
 
 func (r *OrderRepository) GetRiderByID(riderID uuid.UUID) (*domain.Rider, error) {
 	var rider domain.Rider
-	err := r.db.Where("id = ?", riderID).First(&rider).Error
+	err := r.db.Preload("User").Where("id = ?", riderID).First(&rider).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil

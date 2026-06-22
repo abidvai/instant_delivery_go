@@ -96,6 +96,8 @@ instant_delivery_go/
 | POST   | `/api/rider/orders/:order_id/pickup`        | Confirm parcel pickup                                 |
 | POST   | `/api/rider/orders/:order_id/generate-otp`  | Generate delivery OTP                                 |
 | POST   | `/api/rider/orders/:order_id/verify-otp`    | Verify delivery OTP                                   |
+| GET    | `/api/rider/route`                          | Get rider's active route (ordered PICKUP/DROP stops)  |
+| PUT    | `/api/rider/route/stops/:stop_id/arrive`    | Manually mark a route stop as ARRIVED                 |
 
 ### 📦 Orders (Protected)
 
@@ -103,24 +105,49 @@ instant_delivery_go/
 | ------ | ----------------------------- | ------------------------------------------------------- |
 | POST   | `/api/orders`                 | Create a new order                                     |
 | POST   | `/api/orders/:order_id/claim` | Rider claims an order                                  |
+| GET    | `/api/orders/:order_id`       | Customer fetches a single order's live status          |
 | POST   | `/api/orders/:order_id/rate`  | Customer rates the rider of a DELIVERED order          |
 | GET    | `/api/orders/history`         | Customer's order history (filter by status, paginated) |
 
 `GET /api/orders/history` and `GET /api/rider/orders/history` accept `?status=active|completed|<RAW_STATUS>&limit=10&offset=0`.
 
+A rider can hold multiple active orders at once (default limit: 3 — admin-configurable) as long as each new pickup is within `route_proximity_meters` of their current route; see [Multi-order claiming](#-multi-order-claiming) below.
+
 ### 🛡️ Admin (Protected)
 
-| Method | Endpoint                                  | Description                      |
-| ------ | ----------------------------------------- | -------------------------------- |
-| GET    | `/api/admin/riders/pending`               | List riders pending verification |
-| PUT    | `/api/admin/riders/:id/documents/:doc_id` | Review a document                |
-| PUT    | `/api/admin/riders/:id/verify`            | Approve/reject a rider           |
+| Method | Endpoint                       | Description                                                  |
+| ------ | ------------------------------ | -------------------------------------------------------------- |
+| GET    | `/api/admin/riders/pending`    | List riders pending verification                              |
+| PUT    | `/api/admin/riders/:id/documents/:doc_id` | Review a document                                  |
+| PUT    | `/api/admin/riders/:id/verify` | Approve/reject a rider                                        |
+| GET    | `/api/admin/configs`           | Get system config values (`max_concurrent_orders`, `route_proximity_meters`) |
+| PUT    | `/api/admin/configs/:key`      | Update a system config value — body `{"value": "..."}`       |
 
 ### 🔴 WebSocket
 
 | Protocol | Endpoint      | Description                                                          |
 | -------- | ------------- | ---------------------------------------------------------------------|
 | WS       | `/ws/connect` | Real-time feed for riders, customers & shop owners (auth via header) |
+
+---
+
+## 🧭 Multi-order claiming
+
+Riders aren't limited to one order at a time. `POST /api/orders/:order_id/claim` allows a rider
+to pick up a second (or third) order while one is already in progress, gated by two
+admin-configurable checks (`SystemConfig` table, tunable via `/api/admin/configs`):
+
+- **`max_concurrent_orders`** (default `3`) — how many CLAIMED/PICKED_UP orders a rider may hold at once. Enforced atomically inside the claim transaction (a per-rider Postgres advisory lock), so firing two claim requests at once can't bypass it.
+- **`route_proximity_meters`** (default `500`) — once a rider has an active order, any new pickup must be within this distance of the line between the rider's current position and their active delivery's drop point. Skipped if the rider has no location fix yet.
+
+Claiming an order auto-appends `PICKUP`/`DROP` stops to the rider's active `Route` (see `GET /api/rider/route`).
+Stops are marked `ARRIVED` automatically as the rider progresses through the existing pickup/OTP flow
+(`POST .../pickup`, `POST .../verify-otp`) — `PUT /api/rider/route/stops/:stop_id/arrive` is only needed
+for manual/UI-driven progress updates. The Route closes out (`COMPLETED`) once the rider has no more active orders.
+
+No WebSocket changes were needed for this — `NEW_ORDER` is still broadcast to every online rider over
+the same single connection regardless of how many orders they're already holding; the limit/proximity
+checks only apply when the rider actually calls the claim endpoint.
 
 ---
 

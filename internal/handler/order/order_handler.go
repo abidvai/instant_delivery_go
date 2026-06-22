@@ -118,6 +118,34 @@ func (h *OrderHandler) RateRider(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Rider rated successfully", nil)
 }
 
+// GetOrder returns the live status of a single order for the customer who placed it.
+// GET /api/orders/:order_id
+func (h *OrderHandler) GetOrder(c *gin.Context) {
+	customerUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	orderID := c.Param("order_id")
+	if orderID == "" {
+		response.Error(c, http.StatusBadRequest, "order_id is required", nil)
+		return
+	}
+
+	order, err := h.orderService.GetOrderDetail(customerUserID.(string), orderID)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if err.Error() == "order not found" {
+			status = http.StatusNotFound
+		}
+		response.Error(c, status, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Order fetched successfully", order)
+}
+
 // GetCustomerOrderHistory retrieves the order history of the authenticated customer.
 // GET /api/orders/history
 func (h *OrderHandler) GetCustomerOrderHistory(c *gin.Context) {

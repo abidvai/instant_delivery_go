@@ -129,6 +129,7 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		orders.POST("/:order_id/claim", a.orderHandler.ClaimOrder)
 		orders.POST("/:order_id/rate", a.orderHandler.RateRider)
 		orders.GET("/history", a.orderHandler.GetCustomerOrderHistory)
+		orders.GET("/:order_id", a.orderHandler.GetOrder)
 	}
 
 	// ── WebSocket ──────────────────────────────────────────────────────────────

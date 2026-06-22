@@ -541,6 +541,52 @@ func (s *OrderService) RateRider(customerUserID string, orderID string, req *dom
 	return nil
 }
 
+// GetOrderDetail returns the live status of a single order for the customer who
+// placed it — a REST fallback for when the customer's WS connection missed an
+// update or the app was restarted mid-delivery.
+func (s *OrderService) GetOrderDetail(customerUserID string, orderID string) (*domain.OrderHistoryItemDTO, error) {
+	order, err := s.orderRepo.GetOrderByID(orderID)
+	if err != nil {
+		return nil, err
+	}
+	if order == nil || order.CustomerID.String() != customerUserID {
+		return nil, errors.New("order not found")
+	}
+
+	item := &domain.OrderHistoryItemDTO{
+		OrderID:       order.ID.String(),
+		Status:        order.Status,
+		Price:         order.Price,
+		FinalPrice:    order.FinalPrice,
+		ParcelType:    order.ParcelType,
+		Weight:        order.Weight,
+		Description:   order.Description,
+		PaymentMethod: order.PaymentMethod,
+		PickupLat:     order.PickupLat,
+		PickupLng:     order.PickupLng,
+		DropLat:       order.DropLat,
+		DropLng:       order.DropLng,
+		CreatedAt:     order.CreatedAt,
+		UpdatedAt:     order.UpdatedAt,
+		RiderRating:   order.RiderRating,
+		RiderReview:   order.RiderReview,
+	}
+
+	if claim, err := s.orderRepo.GetOrderClaimByOrderID(orderID); err == nil && claim != nil {
+		if rider, err := s.orderRepo.GetRiderByID(claim.RiderID); err == nil && rider != nil && rider.User != nil {
+			item.Partner = &domain.OrderPartnerDTO{
+				ID:           rider.ID.String(),
+				Name:         rider.User.Name,
+				Phone:        rider.User.Phone,
+				ProfilePhoto: rider.User.ProfilePhoto,
+				Rating:       rider.Rating,
+			}
+		}
+	}
+
+	return item, nil
+}
+
 func (s *OrderService) GetCustomerOrderHistory(customerUserID string, statusFilter string, limit, offset int) ([]domain.OrderHistoryItemDTO, error) {
 	custUUID, err := uuid.Parse(customerUserID)
 	if err != nil {

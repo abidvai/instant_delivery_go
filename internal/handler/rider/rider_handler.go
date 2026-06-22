@@ -191,3 +191,63 @@ func (h *RiderHandler) UpdateProfile(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Rider profile updated successfully", domain.MapToRiderProfileResponse(profile))
 }
 
+// GetActiveRoute returns the rider's current active route with all stops in sequence.
+// GET /api/rider/route
+func (h *RiderHandler) GetActiveRoute(c *gin.Context) {
+	riderUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	role, _ := c.Get("role")
+	if role.(string) != "rider" {
+		response.Error(c, http.StatusForbidden, "Only riders can access route info", nil)
+		return
+	}
+
+	route, err := h.orderService.GetRiderActiveRoute(riderUserID.(string))
+	if err != nil {
+		status := http.StatusInternalServerError
+		if err.Error() == "no active route found" || err.Error() == "rider profile not found" {
+			status = http.StatusNotFound
+		}
+		response.Error(c, status, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Active route fetched", route)
+}
+
+// ArriveAtStop marks a route stop as ARRIVED.
+// PUT /api/rider/route/stops/:stop_id/arrive
+func (h *RiderHandler) ArriveAtStop(c *gin.Context) {
+	riderUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	role, _ := c.Get("role")
+	if role.(string) != "rider" {
+		response.Error(c, http.StatusForbidden, "Only riders can update stop status", nil)
+		return
+	}
+
+	stopID := c.Param("stop_id")
+	if stopID == "" {
+		response.Error(c, http.StatusBadRequest, "stop_id is required", nil)
+		return
+	}
+
+	if err := h.orderService.ArriveAtStop(riderUserID.(string), stopID); err != nil {
+		status := http.StatusBadRequest
+		if err.Error() == "rider profile not found" {
+			status = http.StatusNotFound
+		}
+		response.Error(c, status, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Stop marked as arrived", nil)
+}

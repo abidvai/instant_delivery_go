@@ -1,0 +1,17 @@
+package domain
+
+import "time"
+
+// SystemConfig stores admin-configurable key-value settings.
+// Keys are strings (e.g. "max_concurrent_orders"), values are stored as strings.
+type SystemConfig struct {
+	Key       string    `gorm:"primaryKey;type:varchar" json:"key"`
+	Value     string    `gorm:"type:text;not null"      json:"value"`
+	UpdatedAt time.Time `gorm:"autoUpdateTime"          json:"updated_at"`
+}
+
+// Default config keys
+const (
+	ConfigMaxConcurrentOrders  = "max_concurrent_orders"
+	ConfigRouteProximityMeters = "route_proximity_meters"
+)

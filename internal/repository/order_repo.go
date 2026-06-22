@@ -66,16 +66,36 @@ func (r *OrderRepository) UpdateOrderStatus(orderID string, status string) error
 	return nil
 }
 
+// ErrMaxConcurrentOrders is returned by ClaimOrderAtomic when the rider already
+// has maxActiveOrders CLAIMED/PICKED_UP orders.
+var ErrMaxConcurrentOrders = errors.New("max concurrent orders reached")
+
 // ClaimOrderAtomic uses a PostgreSQL row-level lock (SELECT FOR UPDATE SKIP LOCKED)
 // inside a transaction to ensure only one rider can claim an OPEN order.
 // If the order is already taken by another rider, the lock is skipped and an
 // "order already taken" error is returned — no deadlocks.
-func (r *OrderRepository) ClaimOrderAtomic(orderID string, riderID uuid.UUID) error {
+//
+// A per-rider advisory lock serializes concurrent ClaimOrder calls from the same
+// rider, so the maxActiveOrders check below is race-free even if the rider fires
+// two claim requests at once (e.g. from two devices).
+func (r *OrderRepository) ClaimOrderAtomic(orderID string, riderID uuid.UUID, maxActiveOrders int) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?)::bigint)", riderID.String()).Error; err != nil {
+			return err
+		}
+
+		activeCount, err := countActiveOrders(tx, riderID)
+		if err != nil {
+			return err
+		}
+		if int(activeCount) >= maxActiveOrders {
+			return ErrMaxConcurrentOrders
+		}
+
 		// 1. Lock the row — SKIP LOCKED means if another tx already locked it,
 		//    we immediately see no rows instead of waiting.
 		var order domain.Order
-		err := tx.Clauses(clause.Locking{
+		err = tx.Clauses(clause.Locking{
 			Strength: "UPDATE",
 			Options:  "SKIP LOCKED",
 		}).Where("id = ? AND status = ?", orderID, "OPEN").First(&order).Error
@@ -235,4 +255,48 @@ func (r *OrderRepository) GetRiderOrderHistory(riderID uuid.UUID, statuses []str
 	return orders, err
 }
 
+// activeOrderStatuses are the order statuses that count as "in progress" for a rider.
+var activeOrderStatuses = []string{"CLAIMED", "PICKED_UP"}
 
+// countActiveOrders returns how many CLAIMED/PICKED_UP orders are linked to riderID
+// via order_claims. Shared by GetActiveOrderCount here and RiderRepository.HasActiveOrders
+// so the two never drift apart on what "active" means.
+func countActiveOrders(db *gorm.DB, riderID uuid.UUID) (int64, error) {
+	var count int64
+	err := db.Table("orders").
+		Joins("JOIN order_claims ON order_claims.order_id = orders.id").
+		Where("order_claims.rider_id = ? AND orders.status IN ?", riderID, activeOrderStatuses).
+		Count(&count).Error
+	return count, err
+}
+
+// GetActiveOrderCount returns the number of CLAIMED or PICKED_UP orders the rider has.
+func (r *OrderRepository) GetActiveOrderCount(riderID uuid.UUID) (int, error) {
+	count, err := countActiveOrders(r.db, riderID)
+	return int(count), err
+}
+
+// GetActiveOrderLocation returns the drop lat/lng of the rider's most pressing active order:
+// a PICKED_UP order (already collected, en route to drop) takes priority over a merely
+// CLAIMED one (not yet picked up), since that's where the rider is actually headed next.
+// Ties are broken by most recently claimed. found=false when the rider has no active orders.
+func (r *OrderRepository) GetActiveOrderLocation(riderID uuid.UUID) (dropLat, dropLng float64, found bool, err error) {
+	var result struct {
+		DropLat float64
+		DropLng float64
+	}
+	dbErr := r.db.Table("orders").
+		Joins("JOIN order_claims ON order_claims.order_id = orders.id").
+		Where("order_claims.rider_id = ? AND orders.status IN ?", riderID, activeOrderStatuses).
+		Order("CASE WHEN orders.status = 'PICKED_UP' THEN 0 ELSE 1 END, orders.created_at DESC").
+		Select("orders.drop_lat, orders.drop_lng").
+		First(&result).Error
+
+	if errors.Is(dbErr, gorm.ErrRecordNotFound) {
+		return 0, 0, false, nil
+	}
+	if dbErr != nil {
+		return 0, 0, false, dbErr
+	}
+	return result.DropLat, result.DropLng, true, nil
+}

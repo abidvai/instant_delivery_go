@@ -39,7 +39,9 @@ type OrderRepo interface {
 	GetOrderByID(orderID string) (*domain.Order, error)
 	UpdateOrderStatus(orderID string, status string) error
 	// ClaimOrderAtomic uses SELECT FOR UPDATE SKIP LOCKED — only one caller wins.
-	ClaimOrderAtomic(orderID string, riderID uuid.UUID) error
+	// The active-order count is checked against maxActiveOrders inside the same
+	// transaction (behind a per-rider advisory lock), so it's race-free.
+	ClaimOrderAtomic(orderID string, riderID uuid.UUID, maxActiveOrders int) error
 	// GetOrderClaimByRiderAndOrder verifies the rider owns the active claim.
 	GetOrderClaimByRiderAndOrder(riderUserID uuid.UUID, orderID uuid.UUID) (*domain.OrderClaim, error)
 	// GetRiderByUserID fetches the rider profile for a given user UUID.
@@ -52,4 +54,38 @@ type OrderRepo interface {
 	GetRiderByID(riderID uuid.UUID) (*domain.Rider, error)
 	GetCustomerOrderHistory(customerID uuid.UUID, statuses []string, limit, offset int) ([]domain.Order, error)
 	GetRiderOrderHistory(riderID uuid.UUID, statuses []string, limit, offset int) ([]domain.Order, error)
+	// GetActiveOrderCount returns how many CLAIMED/PICKED_UP orders the rider currently has.
+	GetActiveOrderCount(riderID uuid.UUID) (int, error)
+	// GetActiveOrderLocation returns the drop lat/lng of the rider's most recent active order.
+	// found=false if rider has no active orders.
+	GetActiveOrderLocation(riderID uuid.UUID) (dropLat, dropLng float64, found bool, err error)
+}
+
+// ConfigRepo defines admin-configurable key-value settings.
+type ConfigRepo interface {
+	GetConfig(key string) (string, error)
+	SetConfig(key, value string) error
+	SeedDefaults() error
+}
+
+// RouteRepo defines DB operations for Route and RouteStop lifecycle.
+type RouteRepo interface {
+	// GetActiveRoute returns the rider's current ACTIVE route (nil if none).
+	GetActiveRoute(riderID uuid.UUID) (*domain.Route, error)
+	// CreateRoute inserts a new Route record.
+	CreateRoute(route *domain.Route) error
+	// AddRouteStops appends one or more RouteStop records.
+	AddRouteStops(stops []domain.RouteStop) error
+	// GetRouteWithStops returns a route with all its stops preloaded.
+	GetRouteWithStops(routeID uuid.UUID) (*domain.Route, error)
+	// GetNextSequence returns max(sequence)+1 for a route (for appending stops).
+	GetNextSequence(routeID uuid.UUID) (int, error)
+	// ArriveAtStop marks a stop as ARRIVED and sets ArrivedAt timestamp.
+	ArriveAtStop(stopID uuid.UUID, riderID uuid.UUID) error
+	// MarkStopArrivedByOrder marks the PENDING stop of the given type (PICKUP/DROP)
+	// for an order as ARRIVED — used to keep RouteStops in sync with the OTP-based
+	// pickup/delivery flow, which doesn't know the stop's own ID.
+	MarkStopArrivedByOrder(orderID uuid.UUID, stopType string) error
+	// CompleteRoute marks a route as COMPLETED and sets EndedAt.
+	CompleteRoute(routeID uuid.UUID) error
 }

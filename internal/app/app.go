@@ -1,6 +1,7 @@
 package app
 
 import (
+	adminhandler "instant_delivery_go/internal/handler/admin"
 	orderhandler "instant_delivery_go/internal/handler/order"
 	riderhandler "instant_delivery_go/internal/handler/rider"
 	userhandler "instant_delivery_go/internal/handler/user"
@@ -21,9 +22,11 @@ type App struct {
 	hub *ws.Hub
 
 	// Repositories (concrete structs that implement the interfaces)
-	userRepo  repository.UserRepo
-	riderRepo repository.RiderRepo
-	orderRepo repository.OrderRepo
+	userRepo   repository.UserRepo
+	riderRepo  repository.RiderRepo
+	orderRepo  repository.OrderRepo
+	configRepo repository.ConfigRepo
+	routeRepo  repository.RouteRepo
 
 	// Services
 	authService  *service.AuthService
@@ -36,6 +39,7 @@ type App struct {
 	userHandler  *userhandler.UserHandler
 	riderHandler *riderhandler.RiderHandler
 	orderHandler *orderhandler.OrderHandler
+	adminHandler *adminhandler.AdminHandler
 }
 
 // New wires the entire dependency graph and returns a ready-to-use App.
@@ -46,18 +50,24 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.userRepo = repository.NewUserRepository(db)
 	a.riderRepo = repository.NewRiderRepository(db)
 	a.orderRepo = repository.NewOrderRepository(db)
+	a.configRepo = repository.NewConfigRepository(db)
+	a.routeRepo = repository.NewRouteRepository(db)
+
+	// Seed default config values (no-op if already seeded)
+	_ = a.configRepo.SeedDefaults()
 
 	// 2. Services — receive interfaces, not concrete types
 	a.authService = service.NewAuthService(a.userRepo)
 	a.userService = service.NewUserService(a.userRepo)
 	a.riderService = service.NewRiderService(a.riderRepo, a.userRepo, hub)
-	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, hub)
+	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, hub)
 
 	// 3. Handlers — receive services
 	a.authHandler = userhandler.NewAuthHandler(a.authService)
 	a.userHandler = userhandler.NewUserHandler(a.userService)
 	a.riderHandler = riderhandler.NewRiderHandler(a.riderService, a.orderService)
 	a.orderHandler = orderhandler.NewOrderHandler(a.orderService)
+	a.adminHandler = adminhandler.NewAdminHandler(a.configRepo)
 
 	return a
 }
@@ -88,6 +98,9 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		admin.GET("/riders/pending", a.userHandler.GetPendingRiders)
 		admin.PUT("/riders/:id/documents/:doc_id", a.userHandler.ReviewDocument)
 		admin.PUT("/riders/:id/verify", a.userHandler.VerifyRider)
+		// System config
+		admin.GET("/configs", a.adminHandler.GetConfigs)
+		admin.PUT("/configs/:key", a.adminHandler.UpdateConfig)
 	}
 
 	// ── Rider (protected) ──────────────────────────────────────────────────────
@@ -103,6 +116,9 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		rider.POST("/orders/:order_id/pickup", a.riderHandler.ConfirmPickup)
 		rider.POST("/orders/:order_id/generate-otp", a.riderHandler.GenerateDeliveryOTP)
 		rider.POST("/orders/:order_id/verify-otp", a.riderHandler.VerifyDeliveryOTP)
+		// Route stop management
+		rider.GET("/route", a.riderHandler.GetActiveRoute)
+		rider.PUT("/route/stops/:stop_id/arrive", a.riderHandler.ArriveAtStop)
 	}
 
 	// ── Orders (protected) ─────────────────────────────────────────────────────

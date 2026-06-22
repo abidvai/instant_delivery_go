@@ -44,11 +44,7 @@ func (r *RiderRepository) UpdateVehicle(vehicle *domain.Vehicle) error {
 }
 
 func (r *RiderRepository) HasActiveOrders(riderID uuid.UUID) (bool, error) {
-	var count int64
-	err := r.db.Table("order_claims").
-		Joins("JOIN orders ON orders.id = order_claims.order_id").
-		Where("order_claims.rider_id = ? AND orders.status IN (?, ?)", riderID, "CLAIMED", "PICKED_UP").
-		Count(&count).Error
+	count, err := countActiveOrders(r.db, riderID)
 	if err != nil {
 		return false, err
 	}

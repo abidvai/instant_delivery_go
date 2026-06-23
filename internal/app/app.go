@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+
 	adminhandler "instant_delivery_go/internal/handler/admin"
 	orderhandler "instant_delivery_go/internal/handler/order"
 	riderhandler "instant_delivery_go/internal/handler/rider"
@@ -116,6 +118,7 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		rider.POST("/orders/:order_id/pickup", a.riderHandler.ConfirmPickup)
 		rider.POST("/orders/:order_id/generate-otp", a.riderHandler.GenerateDeliveryOTP)
 		rider.POST("/orders/:order_id/verify-otp", a.riderHandler.VerifyDeliveryOTP)
+		rider.POST("/orders/:order_id/drop", a.riderHandler.DropOrder)
 		// Route stop management
 		rider.GET("/route", a.riderHandler.GetActiveRoute)
 		rider.PUT("/route/stops/:stop_id/arrive", a.riderHandler.ArriveAtStop)
@@ -127,9 +130,12 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 	{
 		orders.POST("", a.orderHandler.CreateOrder)
 		orders.POST("/:order_id/claim", a.orderHandler.ClaimOrder)
+		orders.POST("/:order_id/reject", a.orderHandler.RejectOrderOffer)
+		orders.POST("/:order_id/cancel", a.orderHandler.CancelOrder)
 		orders.POST("/:order_id/rate", a.orderHandler.RateRider)
 		orders.GET("/history", a.orderHandler.GetCustomerOrderHistory)
 		orders.GET("/:order_id", a.orderHandler.GetOrder)
+		orders.GET("/:order_id/events", a.orderHandler.GetOrderEvents)
 	}
 
 	// ── WebSocket ──────────────────────────────────────────────────────────────
@@ -137,3 +143,10 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 	// GET /ws/connect?token=<jwt>
 	router.GET("/ws/connect", ws.ServeWS(a.hub))
 }
+
+// StartWorkers launches all background goroutines.
+// Must be called after New() and before the HTTP server starts.
+func (a *App) StartWorkers(ctx context.Context) {
+	a.orderService.StartTimeoutWorker(ctx)
+}
+

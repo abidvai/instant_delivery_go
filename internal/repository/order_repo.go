@@ -3,6 +3,7 @@ package repository
 import (
 	"errors"
 	"instant_delivery_go/internal/domain"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -276,27 +277,90 @@ func (r *OrderRepository) GetActiveOrderCount(riderID uuid.UUID) (int, error) {
 	return int(count), err
 }
 
-// GetActiveOrderLocation returns the drop lat/lng of the rider's most pressing active order:
-// a PICKED_UP order (already collected, en route to drop) takes priority over a merely
-// CLAIMED one (not yet picked up), since that's where the rider is actually headed next.
-// Ties are broken by most recently claimed. found=false when the rider has no active orders.
-func (r *OrderRepository) GetActiveOrderLocation(riderID uuid.UUID) (dropLat, dropLng float64, found bool, err error) {
-	var result struct {
-		DropLat float64
-		DropLng float64
+// GetRouteDistances computes, in a single PostGIS query, whether each rider
+// in userIDs has an active route and the geodesic distance from that route
+// to the candidate pickup/drop point — replacing what used to be a Go-side
+// haversine loop with one DB round-trip per dispatch event (instead of one
+// round-trip per online rider).
+//
+// For each rider it finds their most pressing active order (PICKED_UP takes
+// priority over CLAIMED, same as GetActiveOrderLocation), then computes:
+//   - drop_to_drop_meters: distance from that order's drop to the candidate's drop
+//   - pickup_to_route_meters: distance from the candidate's pickup to the line
+//     segment between the rider's current position and that drop
+//
+// has_active_route is false when the rider has no CLAIMED/PICKED_UP order, in
+// which case both distances are 0 and should be ignored by the caller.
+func (r *OrderRepository) GetRouteDistances(userIDs []string, pickupLat, pickupLng, dropLat, dropLng float64) ([]domain.RouteDistanceRow, error) {
+	if len(userIDs) == 0 {
+		return nil, nil
 	}
-	dbErr := r.db.Table("orders").
-		Joins("JOIN order_claims ON order_claims.order_id = orders.id").
-		Where("order_claims.rider_id = ? AND orders.status IN ?", riderID, activeOrderStatuses).
-		Order("CASE WHEN orders.status = 'PICKED_UP' THEN 0 ELSE 1 END, orders.created_at DESC").
-		Select("orders.drop_lat, orders.drop_lng").
-		First(&result).Error
-
-	if errors.Is(dbErr, gorm.ErrRecordNotFound) {
-		return 0, 0, false, nil
-	}
-	if dbErr != nil {
-		return 0, 0, false, dbErr
-	}
-	return result.DropLat, result.DropLng, true, nil
+	var rows []domain.RouteDistanceRow
+	err := r.db.Raw(`
+		SELECT
+			r.user_id::text AS user_id,
+			r.current_lat,
+			r.current_lng,
+			(active.drop_lat IS NOT NULL) AS has_active_route,
+			COALESCE(
+				ST_Distance(
+					ST_SetSRID(ST_MakePoint(active.drop_lng, active.drop_lat), 4326)::geography,
+					ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography
+				), 0
+			) AS drop_to_drop_meters,
+			COALESCE(
+				ST_Distance(
+					ST_MakeLine(
+						ST_SetSRID(ST_MakePoint(r.current_lng, r.current_lat), 4326),
+						ST_SetSRID(ST_MakePoint(active.drop_lng, active.drop_lat), 4326)
+					)::geography,
+					ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography
+				), 0
+			) AS pickup_to_route_meters
+		FROM riders r
+		LEFT JOIN LATERAL (
+			SELECT o.drop_lat, o.drop_lng
+			FROM order_claims oc
+			JOIN orders o ON o.id = oc.order_id
+			WHERE oc.rider_id = r.id AND o.status IN ('CLAIMED', 'PICKED_UP')
+			ORDER BY CASE WHEN o.status = 'PICKED_UP' THEN 0 ELSE 1 END, o.created_at DESC
+			LIMIT 1
+		) active ON true
+		WHERE r.user_id::text IN (?)
+	`, dropLng, dropLat, pickupLng, pickupLat, userIDs).Scan(&rows).Error
+	return rows, err
 }
+
+// GetOrderEvents returns all lifecycle events for an order, ordered oldest-first.
+func (r *OrderRepository) GetOrderEvents(orderID string) ([]domain.OrderEvent, error) {
+	var events []domain.OrderEvent
+	err := r.db.Where("order_id = ?", orderID).Order("created_at ASC").Find(&events).Error
+	return events, err
+}
+
+// CancelClaimAndReopenOrder atomically removes the claim record and reverts the
+// order status from CLAIMED back to OPEN so other riders can pick it up.
+func (r *OrderRepository) CancelClaimAndReopenOrder(orderID string, riderID uuid.UUID) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&domain.Order{}).
+			Where("id = ? AND status = 'CLAIMED'", orderID).
+			Update("status", "OPEN")
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return errors.New("order is not in CLAIMED state")
+		}
+		// Hard-delete the claim so the order appears fresh in the marketplace.
+		return tx.Where("order_id = ? AND rider_id = ?", orderID, riderID).
+			Delete(&domain.OrderClaim{}).Error
+	})
+}
+
+// GetExpiredOpenOrders returns all OPEN orders whose created_at is before the cutoff time.
+func (r *OrderRepository) GetExpiredOpenOrders(cutoff time.Time) ([]domain.Order, error) {
+	var orders []domain.Order
+	err := r.db.Where("status = 'OPEN' AND created_at < ?", cutoff).Find(&orders).Error
+	return orders, err
+}
+

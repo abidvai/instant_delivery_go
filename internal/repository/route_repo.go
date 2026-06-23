@@ -126,3 +126,10 @@ func (r *RouteRepository) CompleteRoute(routeID uuid.UUID) error {
 			"ended_at": time.Now(),
 		}).Error
 }
+
+// DeleteStopsByOrder removes all route stops for a given order.
+// Called when a rider drops (unclaims) an order so the stop list stays accurate.
+func (r *RouteRepository) DeleteStopsByOrder(orderID uuid.UUID) error {
+	return r.db.Where("order_id = ?", orderID).Delete(&domain.RouteStop{}).Error
+}
+

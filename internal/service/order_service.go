@@ -1,11 +1,14 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"strconv"
+	"sync"
+	"time"
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
@@ -16,16 +19,30 @@ import (
 	"github.com/google/uuid"
 )
 
+// offerTimeoutDuration is how long a batch-matched rider has to claim or
+// reject a directly-offered order before it falls back to the open marketplace.
+const offerTimeoutDuration = 20 * time.Second
+
 type OrderService struct {
 	orderRepo  repository.OrderRepo  // interface
 	userRepo   repository.UserRepo   // interface
 	configRepo repository.ConfigRepo // interface
 	routeRepo  repository.RouteRepo  // interface
 	hub        *ws.Hub
+
+	offerMu      sync.Mutex
+	offeredRider map[string]string // orderID -> riderUserID currently holding the directed batch offer
 }
 
 func NewOrderService(orderRepo repository.OrderRepo, userRepo repository.UserRepo, configRepo repository.ConfigRepo, routeRepo repository.RouteRepo, hub *ws.Hub) *OrderService {
-	return &OrderService{orderRepo: orderRepo, userRepo: userRepo, configRepo: configRepo, routeRepo: routeRepo, hub: hub}
+	return &OrderService{
+		orderRepo:    orderRepo,
+		userRepo:     userRepo,
+		configRepo:   configRepo,
+		routeRepo:    routeRepo,
+		hub:          hub,
+		offeredRider: make(map[string]string),
+	}
 }
 
 // CreateOrder saves a new order and broadcasts it to all online riders.
@@ -63,7 +80,7 @@ func (s *OrderService) CreateOrder(customerID string, req *domain.CreateOrderReq
 		return nil, err
 	}
 
-	s.broadcastNewOrder(order)
+	s.dispatchNewOrder(order)
 	return order, nil
 }
 
@@ -99,40 +116,9 @@ func (s *OrderService) ClaimOrder(riderUserID string, orderID string) error {
 		maxOrders = 3 // safe default
 	}
 
-	activeCount, err := s.orderRepo.GetActiveOrderCount(rider.ID)
-	if err != nil {
-		return fmt.Errorf("could not check active orders: %w", err)
-	}
-
-	// ── 2. Route proximity check (only when rider has active orders) ───────────
-	// rider.CurrentLat/Lng default to 0,0 until the rider's app sends its first
-	// UPDATE_LOCATION ws ping — skip the check rather than measure against (0,0).
-	if activeCount > 0 && (rider.CurrentLat != 0 || rider.CurrentLng != 0) {
-		dropLat, dropLng, found, err := s.orderRepo.GetActiveOrderLocation(rider.ID)
-		if err != nil {
-			return fmt.Errorf("could not check active route: %w", err)
-		}
-
-		if found {
-			proxStr, _ := s.configRepo.GetConfig(domain.ConfigRouteProximityMeters)
-			maxDist, _ := strconv.ParseFloat(proxStr, 64)
-			if maxDist <= 0 {
-				maxDist = 500 // safe default
-			}
-
-			// Distance from new order's pickup to rider's current route line
-			dist := pointToSegmentMeters(
-				order.PickupLat, order.PickupLng, // new order pickup point
-				rider.CurrentLat, rider.CurrentLng, // rider's current position
-				dropLat, dropLng, // rider's active delivery destination
-			)
-			if dist > maxDist {
-				return fmt.Errorf(
-					"এই order-এর pickup আপনার বর্তমান route থেকে %.0f মিটার দূরে (সীমা: %.0f মিটার)",
-					dist, maxDist,
-				)
-			}
-		}
+	// ── 2. Route & destination proximity checks (when rider has active orders) ──
+	if _, err := s.checkRouteProximity(rider, order); err != nil {
+		return err
 	}
 
 	// ClaimOrderAtomic re-checks the active-order count itself, inside the same
@@ -140,10 +126,15 @@ func (s *OrderService) ClaimOrder(riderUserID string, orderID string) error {
 	// firing concurrent claim requests (the check above is just an early exit).
 	if err := s.orderRepo.ClaimOrderAtomic(orderID, rider.ID, maxOrders); err != nil {
 		if errors.Is(err, repository.ErrMaxConcurrentOrders) {
-			return fmt.Errorf("আপনি সর্বোচ্চ %d টা order একসাথে নিতে পারবেন", maxOrders)
+			return fmt.Errorf("you cannot hold more than %d active orders at a time", maxOrders)
 		}
 		return err
 	}
+
+	// Claimed — any outstanding directed batch offer for this order is moot now.
+	s.offerMu.Lock()
+	delete(s.offeredRider, orderID)
+	s.offerMu.Unlock()
 
 	orderUUID, _ := uuid.Parse(orderID)
 	_ = s.orderRepo.AppendOrderEvent(&domain.OrderEvent{
@@ -461,7 +452,151 @@ type orderClaimedPayload struct {
 	OrderID string `json:"order_id"`
 }
 
+// dispatchNewOrder is the entry point for routing a freshly-OPEN order to
+// riders. If a busy rider's existing route is a good fit (batching), the
+// order is offered to that one rider first with accept/reject; otherwise it
+// goes straight to the open marketplace broadcast.
+func (s *OrderService) dispatchNewOrder(order *domain.Order) {
+	eligible, bestBatch, hasBestBatch := s.routeCandidates(order)
+	if hasBestBatch {
+		s.offerOrderToRider(order, bestBatch)
+		return
+	}
+	s.sendNewOrder(order, eligible)
+}
+
+// routeCandidates runs a single PostGIS query (OrderRepo.GetRouteDistances)
+// against every online rider instead of looping per-rider DB calls. It
+// classifies riders into:
+//   - eligible: idle riders (no active route) unconditionally, plus busy
+//     riders whose current route this order fits within route_proximity_meters
+//   - bestBatch: among the busy/eligible riders, the one with the smallest
+//     added drop distance — the best candidate for a direct batch offer
+func (s *OrderService) routeCandidates(order *domain.Order) (eligible []string, bestBatch string, hasBestBatch bool) {
+	onlineUserIDs := s.hub.GetOnlineRiderUserIDs()
+	if len(onlineUserIDs) == 0 {
+		return nil, "", false
+	}
+
+	rows, err := s.orderRepo.GetRouteDistances(onlineUserIDs, order.PickupLat, order.PickupLng, order.DropLat, order.DropLng)
+	if err != nil {
+		fmt.Printf("[WARN] routeCandidates: GetRouteDistances error: %v\n", err)
+		return nil, "", false
+	}
+
+	maxDist := s.routeProximityMeters()
+	bestDist := math.MaxFloat64
+
+	for _, row := range rows {
+		dist, err := evaluateRouteDistance(row, maxDist)
+		if err != nil {
+			continue // doesn't fit this rider's route — excluded entirely
+		}
+		eligible = append(eligible, row.UserID)
+		if row.HasActiveRoute && dist < bestDist {
+			bestDist = dist
+			bestBatch = row.UserID
+			hasBestBatch = true
+		}
+	}
+	return eligible, bestBatch, hasBestBatch
+}
+
+type orderOfferPayload struct {
+	OrderID          string  `json:"order_id"`
+	PickupLat        float64 `json:"pickup_lat"`
+	PickupLng        float64 `json:"pickup_lng"`
+	DropLat          float64 `json:"drop_lat"`
+	DropLng          float64 `json:"drop_lng"`
+	ParcelType       string  `json:"parcel_type"`
+	Weight           float64 `json:"weight"`
+	Description      string  `json:"description"`
+	Price            float64 `json:"price"`
+	ExpiresInSeconds int     `json:"expires_in_seconds"`
+}
+
+// offerOrderToRider sends a directed ORDER_OFFER to a single rider (instead
+// of broadcasting) and schedules a fallback to the open marketplace if they
+// neither claim nor reject it within offerTimeoutDuration.
+func (s *OrderService) offerOrderToRider(order *domain.Order, riderUserID string) {
+	s.offerMu.Lock()
+	s.offeredRider[order.ID.String()] = riderUserID
+	s.offerMu.Unlock()
+
+	payload, _ := json.Marshal(orderOfferPayload{
+		OrderID:          order.ID.String(),
+		PickupLat:        order.PickupLat,
+		PickupLng:        order.PickupLng,
+		DropLat:          order.DropLat,
+		DropLng:          order.DropLng,
+		ParcelType:       order.ParcelType,
+		Weight:           order.Weight,
+		Description:      order.Description,
+		Price:            order.FinalPrice,
+		ExpiresInSeconds: int(offerTimeoutDuration.Seconds()),
+	})
+	s.hub.SendToUser(riderUserID, ws.Message{Type: "ORDER_OFFER", Payload: payload})
+
+	go func() {
+		time.Sleep(offerTimeoutDuration)
+		s.settleExpiredOffer(order, riderUserID)
+	}()
+}
+
+// RejectOrderOffer lets the offered rider decline early so the order reaches
+// the open marketplace immediately instead of waiting out the full timeout.
+func (s *OrderService) RejectOrderOffer(riderUserID string, orderID string) error {
+	if !s.clearOfferIfHeldBy(orderID, riderUserID) {
+		return errors.New("this order is not currently offered to you")
+	}
+
+	order, err := s.orderRepo.GetOrderByID(orderID)
+	if err != nil || order == nil {
+		return errors.New("order not found")
+	}
+	if order.Status == "OPEN" {
+		s.broadcastNewOrder(order)
+	}
+	return nil
+}
+
+// settleExpiredOffer falls back to the open marketplace if the offered rider
+// neither claimed nor explicitly rejected the order within the timeout.
+func (s *OrderService) settleExpiredOffer(order *domain.Order, riderUserID string) {
+	if !s.clearOfferIfHeldBy(order.ID.String(), riderUserID) {
+		return // already claimed, rejected, or superseded
+	}
+
+	fresh, err := s.orderRepo.GetOrderByID(order.ID.String())
+	if err != nil || fresh == nil || fresh.Status != "OPEN" {
+		return
+	}
+	s.broadcastNewOrder(fresh)
+}
+
+// clearOfferIfHeldBy removes the offer record for orderID if and only if
+// riderUserID is the one currently holding it, reporting whether it did so.
+func (s *OrderService) clearOfferIfHeldBy(orderID string, riderUserID string) bool {
+	s.offerMu.Lock()
+	defer s.offerMu.Unlock()
+	current, stillOffered := s.offeredRider[orderID]
+	if !stillOffered || current != riderUserID {
+		return false
+	}
+	delete(s.offeredRider, orderID)
+	return true
+}
+
+// broadcastNewOrder sends NEW_ORDER to every online rider who could actually
+// claim this order (idle riders, plus busy riders whose route it fits).
 func (s *OrderService) broadcastNewOrder(order *domain.Order) {
+	eligible, _, _ := s.routeCandidates(order)
+	s.sendNewOrder(order, eligible)
+}
+
+// sendNewOrder pushes NEW_ORDER to exactly the given riders (already
+// filtered by routeCandidates) — no further DB lookups.
+func (s *OrderService) sendNewOrder(order *domain.Order, riderUserIDs []string) {
 	payload, _ := json.Marshal(newOrderPayload{
 		OrderID:     order.ID.String(),
 		PickupLat:   order.PickupLat,
@@ -473,7 +608,69 @@ func (s *OrderService) broadcastNewOrder(order *domain.Order) {
 		Description: order.Description,
 		Price:       order.FinalPrice,
 	})
-	s.hub.BroadcastToRiders(ws.Message{Type: "NEW_ORDER", Payload: payload})
+	msg := ws.Message{Type: "NEW_ORDER", Payload: payload}
+	for _, riderUserID := range riderUserIDs {
+		s.hub.SendToUser(riderUserID, msg)
+	}
+}
+
+// routeProximityMeters reads the admin-configurable route_proximity_meters
+// setting, falling back to a safe default.
+func (s *OrderService) routeProximityMeters() float64 {
+	proxStr, _ := s.configRepo.GetConfig(domain.ConfigRouteProximityMeters)
+	maxDist, _ := strconv.ParseFloat(proxStr, 64)
+	if maxDist <= 0 {
+		maxDist = 500 // safe default
+	}
+	return maxDist
+}
+
+// evaluateRouteDistance applies the route_proximity_meters threshold to a
+// PostGIS-computed RouteDistanceRow, returning the order's drop-to-drop
+// distance (used to rank batch candidates) on success. (0, nil) if the rider
+// has no active route — not a constraint in that case.
+func evaluateRouteDistance(row domain.RouteDistanceRow, maxDist float64) (float64, error) {
+	if !row.HasActiveRoute {
+		return 0, nil
+	}
+
+	// Check 1: New order's pickup → rider's current route line (only when GPS is available)
+	// CurrentLat/Lng stay 0,0 until the app sends its first UPDATE_LOCATION ws ping.
+	// Skip this check rather than measuring against the Atlantic Ocean (0,0).
+	if row.CurrentLat != 0 || row.CurrentLng != 0 {
+		if row.PickupToRouteMeters > maxDist {
+			return 0, fmt.Errorf(
+				"order pickup is %.0fm away from your current route (limit: %.0fm)",
+				row.PickupToRouteMeters, maxDist,
+			)
+		}
+	}
+
+	// Check 2: New order's drop → active order's drop destination (always enforced)
+	// Ensures the rider is heading to the same general area for all claimed orders.
+	if row.DropToDropMeters > maxDist {
+		return 0, fmt.Errorf(
+			"order destination is %.0fm away from your current delivery destination (limit: %.0fm)",
+			row.DropToDropMeters, maxDist,
+		)
+	}
+
+	return row.DropToDropMeters, nil
+}
+
+// checkRouteProximity is the single-rider entry point used at claim time
+// (ClaimOrder already knows which one rider to check, so no batch query is
+// needed). It runs the same PostGIS distance computation as routeCandidates,
+// scoped to one rider, so the rule can never drift between the two paths.
+func (s *OrderService) checkRouteProximity(rider *domain.Rider, order *domain.Order) (float64, error) {
+	rows, err := s.orderRepo.GetRouteDistances([]string{rider.UserID.String()}, order.PickupLat, order.PickupLng, order.DropLat, order.DropLng)
+	if err != nil {
+		return 0, fmt.Errorf("could not check active route: %w", err)
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	return evaluateRouteDistance(rows[0], s.routeProximityMeters())
 }
 
 func (s *OrderService) broadcastOrderClaimed(orderID string) {
@@ -711,50 +908,180 @@ func (s *OrderService) GetRiderOrderHistory(riderUserID string, statusFilter str
 	return dtoList, nil
 }
 
-// ─── Geo helpers (pure Go, no PostGIS) ───────────────────────────────────────
+// ─── Order Lifecycle: Cancel & Drop ──────────────────────────────────────────
 
-const earthRadiusM = 6_371_000.0 // metres
-
-// haversineMeters returns the great-circle distance in metres between two
-// WGS-84 lat/lng coordinates.
-func haversineMeters(lat1, lng1, lat2, lng2 float64) float64 {
-	dLat := (lat2 - lat1) * math.Pi / 180
-	dLng := (lng2 - lng1) * math.Pi / 180
-	lat1R := lat1 * math.Pi / 180
-	lat2R := lat2 * math.Pi / 180
-
-	a := math.Sin(dLat/2)*math.Sin(dLat/2) +
-		math.Cos(lat1R)*math.Cos(lat2R)*
-			math.Sin(dLng/2)*math.Sin(dLng/2)
-	c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
-	return earthRadiusM * c
-}
-
-// pointToSegmentMeters returns the shortest distance (metres) from point P
-// to the line segment A→B.
-// Uses a flat-earth projection centred on A — accurate for distances < ~50 km.
-func pointToSegmentMeters(pLat, pLng, aLat, aLng, bLat, bLng float64) float64 {
-	// Convert to approximate metres offsets from A
-	metersPerDegLat := earthRadiusM * math.Pi / 180
-	metersPerDegLng := metersPerDegLat * math.Cos(aLat*math.Pi/180)
-
-	px := (pLng - aLng) * metersPerDegLng
-	py := (pLat - aLat) * metersPerDegLat
-	dx := (bLng - aLng) * metersPerDegLng
-	dy := (bLat - aLat) * metersPerDegLat
-
-	lenSq := dx*dx + dy*dy
-	if lenSq == 0 {
-		// A and B are the same point — return distance P→A
-		return haversineMeters(pLat, pLng, aLat, aLng)
+// CancelOrder allows a customer to cancel their own OPEN order.
+// CLAIMED, PICKED_UP, or DELIVERED orders cannot be cancelled by the customer.
+func (s *OrderService) CancelOrder(customerID string, orderID string) error {
+	order, err := s.orderRepo.GetOrderByID(orderID)
+	if err != nil || order == nil {
+		return errors.New("order not found")
+	}
+	if order.CustomerID.String() != customerID {
+		return errors.New("you can only cancel your own orders")
+	}
+	if order.Status != "OPEN" {
+		return fmt.Errorf("order is in '%s' state; only OPEN orders can be cancelled", order.Status)
 	}
 
-	// t is the projection parameter clamped to [0,1]
-	t := math.Max(0, math.Min(1, (px*dx+py*dy)/lenSq))
+	if err := s.orderRepo.UpdateOrderStatus(orderID, "CANCELLED"); err != nil {
+		return err
+	}
 
-	// Closest point on segment
-	closestX := t * dx
-	closestY := t * dy
+	custUUID, _ := uuid.Parse(customerID)
+	_ = s.orderRepo.AppendOrderEvent(&domain.OrderEvent{
+		OrderID:   order.ID,
+		EventType: "CANCELLED",
+		ActorID:   &custUUID,
+		ActorType: "customer",
+		Note:      "Customer cancelled the order.",
+	})
 
-	return math.Sqrt((px-closestX)*(px-closestX) + (py-closestY)*(py-closestY))
+	// Notify all riders to remove this order from their feed
+	s.broadcastOrderCancelled(orderID)
+	return nil
 }
+
+// DropOrder allows a rider to unclaim a CLAIMED order, returning it to OPEN
+// so another rider can pick it up.
+func (s *OrderService) DropOrder(riderUserID string, orderID string) error {
+	riderUUID, err := uuid.Parse(riderUserID)
+	if err != nil {
+		return errors.New("invalid rider ID")
+	}
+
+	rider, err := s.orderRepo.GetRiderByUserID(riderUUID)
+	if err != nil || rider == nil {
+		return errors.New("rider profile not found")
+	}
+
+	// Verify rider owns the claim
+	order, err := s.orderRepo.GetOrderByID(orderID)
+	if err != nil || order == nil {
+		return errors.New("order not found")
+	}
+	if order.Status != "CLAIMED" {
+		return fmt.Errorf("order is in '%s' state; only CLAIMED orders can be dropped", order.Status)
+	}
+
+	claim, err := s.orderRepo.GetOrderClaimByRiderAndOrder(riderUUID, order.ID)
+	if err != nil || claim == nil {
+		return errors.New("you are not the assigned rider for this order")
+	}
+
+	// Atomically remove claim and revert order to OPEN
+	if err := s.orderRepo.CancelClaimAndReopenOrder(orderID, rider.ID); err != nil {
+		return err
+	}
+
+	// Clean up route stops for this order
+	orderUUID, _ := uuid.Parse(orderID)
+	_ = s.routeRepo.DeleteStopsByOrder(orderUUID)
+
+	_ = s.orderRepo.AppendOrderEvent(&domain.OrderEvent{
+		OrderID:   order.ID,
+		EventType: "DROPPED",
+		ActorID:   &riderUUID,
+		ActorType: "rider",
+		Note:      "Rider dropped the order back to the marketplace.",
+	})
+
+	// Notify customer that rider dropped the order
+	s.hub.SendToUser(order.CustomerID.String(), ws.Message{
+		Type:    "ORDER_DROPPED_BY_RIDER",
+		Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s"}`, orderID)),
+	})
+
+	// Re-dispatch the order so it can be batch-offered or re-broadcast
+	s.dispatchNewOrder(order)
+	return nil
+}
+
+// GetOrderEvents returns the full lifecycle event log for an order.
+// Both the customer who placed the order and any rider involved can view it.
+func (s *OrderService) GetOrderEvents(requesterID string, orderID string) ([]domain.OrderEvent, error) {
+	order, err := s.orderRepo.GetOrderByID(orderID)
+	if err != nil || order == nil {
+		return nil, errors.New("order not found")
+	}
+
+	// Allow customer who owns the order or the assigned rider
+	isOwner := order.CustomerID.String() == requesterID
+	isRider := false
+	if !isOwner {
+		// Check if requester is the rider assigned to this order
+		riderUUID, parseErr := uuid.Parse(requesterID)
+		if parseErr == nil {
+			rider, _ := s.orderRepo.GetRiderByUserID(riderUUID)
+			if rider != nil {
+				claim, _ := s.orderRepo.GetOrderClaimByOrderID(orderID)
+				if claim != nil && claim.RiderID == rider.ID {
+					isRider = true
+				}
+			}
+		}
+	}
+
+	if !isOwner && !isRider {
+		return nil, errors.New("you do not have permission to view events for this order")
+	}
+
+	return s.orderRepo.GetOrderEvents(orderID)
+}
+
+// ─── Background Workers ───────────────────────────────────────────────────────
+
+// StartTimeoutWorker runs a background goroutine that expires OPEN orders
+// which have not been claimed within the configured timeout (default: 15 minutes).
+// It ticks every minute and marks expired orders as EXPIRED.
+func (s *OrderService) StartTimeoutWorker(ctx context.Context) {
+	ticker := time.NewTicker(1 * time.Minute)
+	go func() {
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.expireStaleOrders()
+			}
+		}
+	}()
+}
+
+const orderTimeoutMinutes = 15
+
+func (s *OrderService) expireStaleOrders() {
+	cutoff := time.Now().Add(-orderTimeoutMinutes * time.Minute)
+	orders, err := s.orderRepo.GetExpiredOpenOrders(cutoff)
+	if err != nil {
+		fmt.Printf("[WARN] expireStaleOrders: fetch failed: %v\n", err)
+		return
+	}
+
+	for _, order := range orders {
+		if err := s.orderRepo.UpdateOrderStatus(order.ID.String(), "EXPIRED"); err != nil {
+			fmt.Printf("[WARN] expireStaleOrders: could not expire order %s: %v\n", order.ID, err)
+			continue
+		}
+		_ = s.orderRepo.AppendOrderEvent(&domain.OrderEvent{
+			OrderID:   order.ID,
+			EventType: "EXPIRED",
+			ActorType: "system",
+			Note:      fmt.Sprintf("Order expired after %d minutes with no rider claim.", orderTimeoutMinutes),
+		})
+		// Notify the customer
+		s.hub.SendToUser(order.CustomerID.String(), ws.Message{
+			Type:    "ORDER_EXPIRED",
+			Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s"}`, order.ID.String())),
+		})
+		fmt.Printf("[INFO] Order %s expired (no claim in %d min)\n", order.ID, orderTimeoutMinutes)
+	}
+}
+
+// broadcastOrderCancelled notifies all online riders to remove the order from their feed.
+func (s *OrderService) broadcastOrderCancelled(orderID string) {
+	payload, _ := json.Marshal(map[string]string{"order_id": orderID})
+	s.hub.BroadcastToRiders(ws.Message{Type: "ORDER_CANCELLED", Payload: payload})
+}
+

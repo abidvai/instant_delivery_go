@@ -95,3 +95,15 @@ type RouteStop struct {
 	Route *Route `gorm:"foreignKey:RouteID" json:"route,omitempty"`
 	Order *Order `gorm:"foreignKey:OrderID" json:"order,omitempty"`
 }
+
+// RouteDistanceRow is the result of a single PostGIS query that computes,
+// for one rider, whether they have an active route and the geodesic distance
+// from that route to a candidate order's pickup/drop point.
+type RouteDistanceRow struct {
+	UserID              string  `gorm:"column:user_id"`
+	CurrentLat          float64 `gorm:"column:current_lat"`
+	CurrentLng          float64 `gorm:"column:current_lng"`
+	HasActiveRoute      bool    `gorm:"column:has_active_route"`
+	DropToDropMeters    float64 `gorm:"column:drop_to_drop_meters"`
+	PickupToRouteMeters float64 `gorm:"column:pickup_to_route_meters"`
+}

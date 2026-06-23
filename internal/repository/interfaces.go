@@ -2,6 +2,7 @@ package repository
 
 import (
 	"instant_delivery_go/internal/domain"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -56,9 +57,17 @@ type OrderRepo interface {
 	GetRiderOrderHistory(riderID uuid.UUID, statuses []string, limit, offset int) ([]domain.Order, error)
 	// GetActiveOrderCount returns how many CLAIMED/PICKED_UP orders the rider currently has.
 	GetActiveOrderCount(riderID uuid.UUID) (int, error)
-	// GetActiveOrderLocation returns the drop lat/lng of the rider's most recent active order.
-	// found=false if rider has no active orders.
-	GetActiveOrderLocation(riderID uuid.UUID) (dropLat, dropLng float64, found bool, err error)
+	// GetOrderEvents returns all lifecycle events for an order, oldest first.
+	GetOrderEvents(orderID string) ([]domain.OrderEvent, error)
+	// CancelClaimAndReopenOrder atomically removes the claim and puts the order back to OPEN.
+	CancelClaimAndReopenOrder(orderID string, riderID uuid.UUID) error
+	// GetExpiredOpenOrders returns OPEN orders created before the given cutoff time.
+	GetExpiredOpenOrders(cutoff time.Time) ([]domain.Order, error)
+	// GetRouteDistances runs a single PostGIS query to compute, for every rider
+	// in userIDs, whether they have an active route and the geodesic distance
+	// from that route to the candidate pickup/drop point. Replaces the old
+	// per-rider Go-side haversine loop with one DB round-trip.
+	GetRouteDistances(userIDs []string, pickupLat, pickupLng, dropLat, dropLng float64) ([]domain.RouteDistanceRow, error)
 }
 
 // ConfigRepo defines admin-configurable key-value settings.
@@ -88,4 +97,6 @@ type RouteRepo interface {
 	MarkStopArrivedByOrder(orderID uuid.UUID, stopType string) error
 	// CompleteRoute marks a route as COMPLETED and sets EndedAt.
 	CompleteRoute(routeID uuid.UUID) error
+	// DeleteStopsByOrder removes all route stops for a given order (used when rider drops an order).
+	DeleteStopsByOrder(orderID uuid.UUID) error
 }

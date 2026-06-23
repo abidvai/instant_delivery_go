@@ -96,6 +96,7 @@ instant_delivery_go/
 | POST   | `/api/rider/orders/:order_id/pickup`        | Confirm parcel pickup                                 |
 | POST   | `/api/rider/orders/:order_id/generate-otp`  | Generate delivery OTP                                 |
 | POST   | `/api/rider/orders/:order_id/verify-otp`    | Verify delivery OTP                                   |
+| POST   | `/api/rider/orders/:order_id/drop`          | Release a CLAIMED order back to the marketplace (only before pickup) |
 | GET    | `/api/rider/route`                          | Get rider's active route (ordered PICKUP/DROP stops)  |
 | PUT    | `/api/rider/route/stops/:stop_id/arrive`    | Manually mark a route stop as ARRIVED                 |
 
@@ -104,14 +105,19 @@ instant_delivery_go/
 | Method | Endpoint                      | Description                                            |
 | ------ | ----------------------------- | ------------------------------------------------------- |
 | POST   | `/api/orders`                 | Create a new order                                     |
-| POST   | `/api/orders/:order_id/claim` | Rider claims an order                                  |
+| POST   | `/api/orders/:order_id/claim` | Rider claims an order (also how a directly-offered batch order is accepted) |
+| POST   | `/api/orders/:order_id/reject` | Rider declines a directly-offered batch order early (skips the offer timeout) |
+| POST   | `/api/orders/:order_id/cancel` | Customer cancels their own OPEN order                 |
 | GET    | `/api/orders/:order_id`       | Customer fetches a single order's live status          |
+| GET    | `/api/orders/:order_id/events` | Full lifecycle event timeline for an order (owner customer or assigned rider) |
 | POST   | `/api/orders/:order_id/rate`  | Customer rates the rider of a DELIVERED order          |
 | GET    | `/api/orders/history`         | Customer's order history (filter by status, paginated) |
 
 `GET /api/orders/history` and `GET /api/rider/orders/history` accept `?status=active|completed|<RAW_STATUS>&limit=10&offset=0`.
 
-A rider can hold multiple active orders at once (default limit: 3 — admin-configurable) as long as each new pickup is within `route_proximity_meters` of their current route; see [Multi-order claiming](#-multi-order-claiming) below.
+A rider can hold multiple active orders at once (default limit: 3 — admin-configurable) as long as each new pickup is within `route_proximity_meters` of their current route; see [Multi-order claiming & batching](#-multi-order-claiming--batching) below.
+
+OPEN orders that sit unclaimed for 15 minutes are auto-expired by a background worker (`StartTimeoutWorker`, ticks every minute) — the customer is notified via `ORDER_EXPIRED` over WebSocket.
 
 ### 🛡️ Admin (Protected)
 
@@ -131,23 +137,42 @@ A rider can hold multiple active orders at once (default limit: 3 — admin-conf
 
 ---
 
-## 🧭 Multi-order claiming
+## 🧭 Multi-order claiming & batching
 
-Riders aren't limited to one order at a time. `POST /api/orders/:order_id/claim` allows a rider
-to pick up a second (or third) order while one is already in progress, gated by two
-admin-configurable checks (`SystemConfig` table, tunable via `/api/admin/configs`):
+Riders aren't limited to one order at a time. A rider can pick up a second (or third) order while
+one is already in progress, gated by two admin-configurable checks (`SystemConfig` table, tunable
+via `/api/admin/configs`):
 
 - **`max_concurrent_orders`** (default `3`) — how many CLAIMED/PICKED_UP orders a rider may hold at once. Enforced atomically inside the claim transaction (a per-rider Postgres advisory lock), so firing two claim requests at once can't bypass it.
-- **`route_proximity_meters`** (default `500`) — once a rider has an active order, any new pickup must be within this distance of the line between the rider's current position and their active delivery's drop point. Skipped if the rider has no location fix yet.
+- **`route_proximity_meters`** (default `500`) — once a rider has an active order, any new order's pickup must be within this distance of the line between the rider's current position and their active delivery's drop point, **and** its drop must be within this distance of that same active drop point.
+
+Both distances are computed in a **single PostGIS query** (`OrderRepo.GetRouteDistances`) using
+`ST_Distance`/`ST_MakeLine` on `geography` points — not an app-level haversine loop. The pickup→route
+check is skipped if the rider has no location fix yet (`current_lat`/`current_lng` are `0,0` until
+their first `UPDATE_LOCATION` WS ping).
 
 Claiming an order auto-appends `PICKUP`/`DROP` stops to the rider's active `Route` (see `GET /api/rider/route`).
 Stops are marked `ARRIVED` automatically as the rider progresses through the existing pickup/OTP flow
 (`POST .../pickup`, `POST .../verify-otp`) — `PUT /api/rider/route/stops/:stop_id/arrive` is only needed
 for manual/UI-driven progress updates. The Route closes out (`COMPLETED`) once the rider has no more active orders.
+Stop *order* is currently FIFO (claim order) — no route-optimization/reordering yet (see [Planned Features](#-planned-features)).
 
-No WebSocket changes were needed for this — `NEW_ORDER` is still broadcast to every online rider over
-the same single connection regardless of how many orders they're already holding; the limit/proximity
-checks only apply when the rider actually calls the claim endpoint.
+### How a new order is dispatched
+
+A freshly-created order isn't always blasted to every online rider. `OrderService.dispatchNewOrder`
+runs one `GetRouteDistances` query against all online riders and classifies them:
+
+1. **Idle riders** (no active order) — always eligible, see it via the normal `NEW_ORDER` broadcast.
+2. **Busy riders** whose current route the new order fits within `route_proximity_meters` — also eligible for broadcast, **and** the single best-fit one (smallest added drop distance) is additionally offered the order **directly** first:
+   - They receive a one-to-one `ORDER_OFFER` WS message (not a broadcast) with a 20s window (`offerTimeoutDuration`).
+   - **Accept** = call the normal `POST /api/orders/:order_id/claim`.
+   - **Decline early** = `POST /api/orders/:order_id/reject` — falls back to the open `NEW_ORDER` broadcast immediately instead of waiting out the timeout.
+   - If they do neither within 20s, it falls back to the broadcast automatically.
+3. **Everyone else** (out of range, given their current route) — never sees this order at all, not even in the broadcast feed.
+
+This is a one-shot match (try the single best busy-rider candidate, then fall back to the marketplace) —
+there's no retry chain across multiple busy candidates yet, and offer state is held in-process
+(`OrderService.offeredRider`, not persisted), so it doesn't survive an app restart.
 
 ---
 
@@ -490,12 +515,16 @@ Every message uses the same envelope: `{ "type": "...", "payload": { ... } }`.
 
 | Type                     | Sent to              | When                                                  |
 | ------------------------ | --------------------- | ------------------------------------------------------ |
-| `NEW_ORDER`              | All online riders     | A customer creates an order                            |
+| `NEW_ORDER`              | Eligible online riders (idle, or busy riders the order fits within proximity) | A customer creates an order — see [batching](#-multi-order-claiming--batching) |
+| `ORDER_OFFER`            | One specific busy rider | The order is a good batch-fit for exactly that rider; includes `expires_in_seconds` (20s) |
 | `ORDER_CLAIMED`          | All online riders     | Any rider claims an order (so others drop it from feed) |
 | `ORDER_CLAIMED_BY_RIDER` | The order's customer  | A rider claims their order (includes rider + vehicle info) |
 | `ORDER_PICKED_UP`        | The order's customer  | Rider confirms pickup                                  |
 | `DELIVERY_OTP_GENERATED` | The order's customer  | Rider requests the delivery OTP (also sent via SMS)    |
 | `ORDER_DELIVERED`        | The order's customer  | Rider verifies the OTP successfully                    |
+| `ORDER_DROPPED_BY_RIDER` | The order's customer  | Rider drops a CLAIMED order back to the marketplace    |
+| `ORDER_CANCELLED`        | All online riders     | Customer cancels an OPEN order — remove it from feed   |
+| `ORDER_EXPIRED`          | The order's customer  | Order auto-expired after 15 minutes with no claim      |
 | `RIDER_LOCATION_UPDATE`  | The order's customer  | Rider sends `UPDATE_LOCATION` while on an active order  |
 
 ### Client → Server messages
@@ -523,8 +552,10 @@ The order flow over WS works end-to-end, but the following are still open:
 - [ ] **Browser ticket auth** — `/api/ws-ticket` is referenced in the docs/snippets above but does not exist yet. Needed before any browser (non-Flutter) client can connect, since browsers can't set custom headers on the WS handshake.
 - [ ] **Lock down origin checking** — `ServeWS` currently accepts the upgrade with `InsecureSkipVerify: true` (see `internal/websocket/handler.go`). Needs `OriginPatterns` set to the real frontend origin(s) before going to production.
 - [ ] **Heartbeat / dead-connection cleanup** — no ping/pong or idle timeout; a half-open TCP connection (phone sleep, lost signal) stays registered in the `Hub` until the next failed write.
-- [ ] **Geo-filtered `NEW_ORDER` broadcast** — `CreateOrder` currently broadcasts to *every* online rider (`BroadcastToRiders`), not just nearby ones, even though the API response says "broadcast to nearby riders." `pkg/geo` exists but is still empty.
-- [ ] **Order cancellation over WS** — there's no `CANCEL_ORDER` message; if a customer cancels, riders currently have no way to know the order disappeared from the marketplace.
+- [x] **Geo-filtered `NEW_ORDER` broadcast** — done. `dispatchNewOrder`/`routeCandidates` now filter via a single PostGIS query (`GetRouteDistances`) so busy riders only see orders that fit their current route; idle riders still see everything. See [batching](#-multi-order-claiming--batching).
+- [x] **Order cancellation over WS** — done. Customer cancel → `ORDER_CANCELLED` broadcast to riders; rider drop → `ORDER_DROPPED_BY_RIDER` to the customer.
+- [ ] **Batch-offer retry chain** — `dispatchNewOrder` only tries the single best busy-rider candidate before falling back to the open broadcast; it doesn't walk to the 2nd/3rd-best candidate on reject/timeout.
+- [ ] **Offer state durability** — `OrderService.offeredRider` (who currently holds a directed `ORDER_OFFER`) is in-process memory, not persisted — lost on restart, and won't work across multiple API instances.
 - [ ] **Horizontal scaling** — `Hub` keeps clients in an in-process `map[string]*Client`. Fine for a single instance; needs a shared layer (Redis pub/sub or similar) before running more than one API instance behind a load balancer.
 
 ---
@@ -549,13 +580,14 @@ Dependency injection is done centrally in `internal/app/app.go`.
 ## 📌 Planned Features
 
 - [x] Real-time rider location tracking (basic version live — see [WebSocket TODO](#-websocket--whats-left-to-do) for remaining gaps)
+- [x] Order cancellation flow (customer cancel + rider drop, both notify the other side over WS)
+- [x] Order batching (system offers a good-fit order directly to a busy rider, with accept/reject)
 - [ ] Surge pricing zones
 - [ ] Promo code system
 - [ ] bKash payment integration
 - [ ] In-app chat (Customer ↔ Rider)
 - [ ] Admin dashboard APIs
-- [ ] Route optimization
-- [ ] Order cancellation flow
+- [ ] Route optimization (stop sequencing within a rider's own multi-order route — see [WebSocket TODO](#-websocket--whats-left-to-do))
 
 ---
 

@@ -89,7 +89,11 @@ func (h *UserHandler) ReviewDocument(c *gin.Context) {
 
 	doc, err := h.userService.ReviewDocument(docID, &req)
 	if err != nil {
-		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		status := http.StatusInternalServerError
+		if err.Error() == "document not found" {
+			status = http.StatusNotFound
+		}
+		response.Error(c, status, err.Error(), nil)
 		return
 	}
 
@@ -112,7 +116,14 @@ func (h *UserHandler) VerifyRider(c *gin.Context) {
 
 	user, err := h.userService.VerifyRider(riderID, &req)
 	if err != nil {
-		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		status := http.StatusInternalServerError
+		switch err.Error() {
+		case "rider not found":
+			status = http.StatusNotFound
+		case "user is not a rider":
+			status = http.StatusBadRequest
+		}
+		response.Error(c, status, err.Error(), nil)
 		return
 	}
 

@@ -74,6 +74,19 @@ func (h *Hub) BroadcastToRiders(msg Message) {
 	}
 }
 
+// GetOnlineRiderUserIDs returns the userIDs of all currently connected, online riders.
+func (h *Hub) GetOnlineRiderUserIDs() []string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	ids := make([]string, 0, len(h.clients))
+	for _, client := range h.clients {
+		if client.role == "rider" && client.isOnline {
+			ids = append(ids, client.userID)
+		}
+	}
+	return ids
+}
+
 // SetRiderOnlineStatus updates the in-memory online status of a rider client if they are connected.
 func (h *Hub) SetRiderOnlineStatus(userID string, isOnline bool) {
 	h.mu.Lock()

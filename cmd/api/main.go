@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 
@@ -34,7 +35,10 @@ func main() {
 	// 5. Register all routes in one call
 	application.RegisterRoutes(router)
 
-	// 6. Start Server
+	// 6. Start background workers (order timeout, etc.)
+	application.StartWorkers(context.Background())
+
+	// 7. Start Server
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"

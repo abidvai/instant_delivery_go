@@ -251,3 +251,35 @@ func (h *RiderHandler) ArriveAtStop(c *gin.Context) {
 
 	response.Success(c, http.StatusOK, "Stop marked as arrived", nil)
 }
+
+// DropOrder allows a rider to release a CLAIMED order back to the marketplace.
+// POST /api/rider/orders/:order_id/drop
+func (h *RiderHandler) DropOrder(c *gin.Context) {
+	riderUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	orderID := c.Param("order_id")
+	if orderID == "" {
+		response.Error(c, http.StatusBadRequest, "order_id is required", nil)
+		return
+	}
+
+	if err := h.orderService.DropOrder(riderUserID.(string), orderID); err != nil {
+		status := http.StatusBadRequest
+		errMsg := err.Error()
+		switch errMsg {
+		case "order not found", "rider profile not found":
+			status = http.StatusNotFound
+		case "you are not the assigned rider for this order":
+			status = http.StatusForbidden
+		}
+		response.Error(c, status, errMsg, nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Order dropped. It is now available for other riders.", nil)
+}
+

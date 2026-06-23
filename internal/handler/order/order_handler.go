@@ -73,6 +73,37 @@ func (h *OrderHandler) ClaimOrder(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Order claimed successfully! Head to the pickup location.", nil)
 }
 
+// RejectOrderOffer — called by a rider to decline an order that was directly
+// offered to them (batching match), so it reaches the open marketplace
+// immediately instead of waiting out the offer timeout.
+// POST /api/orders/:order_id/reject
+func (h *OrderHandler) RejectOrderOffer(c *gin.Context) {
+	riderUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	role, _ := c.Get("role")
+	if role.(string) != "rider" {
+		response.Error(c, http.StatusForbidden, "Only riders can reject order offers", nil)
+		return
+	}
+
+	orderID := c.Param("order_id")
+	if orderID == "" {
+		response.Error(c, http.StatusBadRequest, "order_id is required", nil)
+		return
+	}
+
+	if err := h.orderService.RejectOrderOffer(riderUserID.(string), orderID); err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Order offer rejected", nil)
+}
+
 // RateRider — called by customer to rate the rider of a completed order.
 // POST /api/orders/:order_id/rate
 func (h *OrderHandler) RateRider(c *gin.Context) {
@@ -217,3 +248,66 @@ func (h *OrderHandler) GetRiderOrderHistory(c *gin.Context) {
 
 	response.Success(c, http.StatusOK, "Rider order history fetched successfully", history)
 }
+
+// CancelOrder allows a customer to cancel their own OPEN order.
+// POST /api/orders/:order_id/cancel
+func (h *OrderHandler) CancelOrder(c *gin.Context) {
+	customerUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	orderID := c.Param("order_id")
+	if orderID == "" {
+		response.Error(c, http.StatusBadRequest, "order_id is required", nil)
+		return
+	}
+
+	if err := h.orderService.CancelOrder(customerUserID.(string), orderID); err != nil {
+		status := http.StatusBadRequest
+		errMsg := err.Error()
+		switch errMsg {
+		case "order not found":
+			status = http.StatusNotFound
+		case "you can only cancel your own orders":
+			status = http.StatusForbidden
+		}
+		response.Error(c, status, errMsg, nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Order cancelled successfully", nil)
+}
+
+// GetOrderEvents returns the lifecycle event timeline for an order.
+// GET /api/orders/:order_id/events
+func (h *OrderHandler) GetOrderEvents(c *gin.Context) {
+	requesterID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	orderID := c.Param("order_id")
+	if orderID == "" {
+		response.Error(c, http.StatusBadRequest, "order_id is required", nil)
+		return
+	}
+
+	events, err := h.orderService.GetOrderEvents(requesterID.(string), orderID)
+	if err != nil {
+		status := http.StatusInternalServerError
+		errMsg := err.Error()
+		if errMsg == "order not found" {
+			status = http.StatusNotFound
+		} else if errMsg == "you do not have permission to view events for this order" {
+			status = http.StatusForbidden
+		}
+		response.Error(c, status, errMsg, nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Order events fetched successfully", events)
+}
+

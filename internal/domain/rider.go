@@ -9,7 +9,9 @@ import (
 type Rider struct {
 	ID              uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
 	UserID          uuid.UUID `gorm:"type:uuid;unique;not null" json:"user_id"`
-	IsOnline        bool      `gorm:"default:false" json:"is_online"`
+	// IsOnline is indexed so "find all online riders" is an index lookup, not a
+	// full table scan, regardless of how many total riders are registered.
+	IsOnline        bool      `gorm:"default:false;index" json:"is_online"`
 	Status          string    `gorm:"type:varchar;default:'offline'" json:"status"`
 	CurrentLat      float64   `json:"current_lat"`
 	CurrentLng      float64   `json:"current_lng"`
@@ -48,16 +50,23 @@ type Vehicle struct {
 	Rider *Rider `gorm:"foreignKey:RiderID" json:"rider,omitempty"`
 }
 
+// RiderLocation is an append-only GPS trail, one row per UPDATE_LOCATION ws
+// ping that's tagged with an order_id — i.e. logged only while a rider is
+// actively delivering something, not on every idle ping. Used for the admin
+// dispute/audit trail (GetOrderLocationHistory); current position lookups
+// use the cheaper riders.current_lat/lng/current_location instead.
 type RiderLocation struct {
-	ID        uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
-	RiderID   uuid.UUID `gorm:"type:uuid;not null" json:"rider_id"`
-	Lat       float64   `gorm:"not null" json:"lat"`
-	Lng       float64   `gorm:"not null" json:"lng"`
-	Speed     float64   `json:"speed"`
-	Heading   float64   `json:"heading"`
-	CreatedAt time.Time `gorm:"autoCreateTime" json:"created_at"`
+	ID        uuid.UUID  `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	RiderID   uuid.UUID  `gorm:"type:uuid;not null" json:"rider_id"`
+	OrderID   *uuid.UUID `gorm:"type:uuid;index" json:"order_id,omitempty"`
+	Lat       float64    `gorm:"not null" json:"lat"`
+	Lng       float64    `gorm:"not null" json:"lng"`
+	Speed     float64    `json:"speed"`
+	Heading   float64    `json:"heading"`
+	CreatedAt time.Time  `gorm:"autoCreateTime" json:"created_at"`
 
 	Rider *Rider `gorm:"foreignKey:RiderID" json:"rider,omitempty"`
+	Order *Order `gorm:"foreignKey:OrderID" json:"order,omitempty"`
 }
 
 type RiderDocument struct {

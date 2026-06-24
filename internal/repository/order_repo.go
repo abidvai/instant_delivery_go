@@ -377,11 +377,75 @@ func (r *OrderRepository) GetRouteDistances(userIDs []string, pickupLat, pickupL
 	return rows, err
 }
 
+// GetOnlineRouteDistances is GetRouteDistances' sibling for the "find a
+// batch candidate among every online rider" path. The difference is the
+// filter: instead of taking a Go-supplied list of candidate userIDs (which
+// would mean shipping a potentially huge ID list — e.g. tens of thousands at
+// scale — out of Postgres into app memory and straight back into the next
+// query's IN clause), this filters with "riders.is_online = true" directly,
+// an indexed column. Postgres jumps straight to the online subset itself;
+// nothing about "who's online" ever has to round-trip through Go.
+//
+// Same caveat as elsewhere in this codebase: is_online isn't flipped to false
+// on an unclean WS disconnect (see README "Sync is_online on disconnect"
+// TODO), so this can include a rider whose socket already dropped. Harmless
+// here — Hub.SendToUser silently no-ops for anyone not actually connected.
+func (r *OrderRepository) GetOnlineRouteDistances(pickupLat, pickupLng, dropLat, dropLng float64) ([]domain.RouteDistanceRow, error) {
+	var rows []domain.RouteDistanceRow
+	err := r.db.Raw(`
+		SELECT
+			r.user_id::text AS user_id,
+			r.current_lat,
+			r.current_lng,
+			(active.drop_lat IS NOT NULL) AS has_active_route,
+			COALESCE(
+				ST_Distance(
+					ST_SetSRID(ST_MakePoint(active.drop_lng, active.drop_lat), 4326)::geography,
+					ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography
+				), 0
+			) AS drop_to_drop_meters,
+			COALESCE(
+				ST_Distance(
+					ST_MakeLine(
+						ST_SetSRID(ST_MakePoint(r.current_lng, r.current_lat), 4326),
+						ST_SetSRID(ST_MakePoint(active.drop_lng, active.drop_lat), 4326)
+					)::geography,
+					ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography
+				), 0
+			) AS pickup_to_route_meters
+		FROM riders r
+		LEFT JOIN LATERAL (
+			SELECT o.drop_lat, o.drop_lng
+			FROM order_claims oc
+			JOIN orders o ON o.id = oc.order_id
+			WHERE oc.rider_id = r.id AND o.status IN ('CLAIMED', 'PICKED_UP')
+			ORDER BY CASE WHEN o.status = 'PICKED_UP' THEN 0 ELSE 1 END, o.created_at DESC
+			LIMIT 1
+		) active ON true
+		WHERE r.is_online = true
+		  AND (
+			active.drop_lat IS NULL
+			OR r.current_location IS NULL
+			OR ST_DWithin(r.current_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 50000)
+		  )
+	`, dropLng, dropLat, pickupLng, pickupLat, pickupLng, pickupLat).Scan(&rows).Error
+	return rows, err
+}
+
 // GetOrderEvents returns all lifecycle events for an order, ordered oldest-first.
 func (r *OrderRepository) GetOrderEvents(orderID string) ([]domain.OrderEvent, error) {
 	var events []domain.OrderEvent
 	err := r.db.Where("order_id = ?", orderID).Order("created_at ASC").Find(&events).Error
 	return events, err
+}
+
+// GetOrderLocationHistory returns the rider's GPS trail captured during a
+// single order's delivery (oldest first) — the admin dispute/audit log.
+// Empty if the rider's app never sent UPDATE_LOCATION with this order_id.
+func (r *OrderRepository) GetOrderLocationHistory(orderID string) ([]domain.RiderLocation, error) {
+	var points []domain.RiderLocation
+	err := r.db.Where("order_id = ?", orderID).Order("created_at ASC").Find(&points).Error
+	return points, err
 }
 
 // CancelClaimAndReopenOrder atomically removes the claim record and reverts the

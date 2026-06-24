@@ -95,6 +95,8 @@ func (c *Client) ReadPump(ctx context.Context) {
 			var locReq struct {
 				Lat     float64 `json:"lat"`
 				Lng     float64 `json:"lng"`
+				Speed   float64 `json:"speed,omitempty"`
+				Heading float64 `json:"heading,omitempty"`
 				OrderID string  `json:"order_id,omitempty"`
 			}
 			if err := json.Unmarshal(msg.Payload, &locReq); err != nil {
@@ -111,6 +113,8 @@ func (c *Client) ReadPump(ctx context.Context) {
 			})
 
 			// 2. If there is an active order_id, forward the location to the customer
+			// and append to the order's GPS trail (admin dispute/audit history) —
+			// logged only while actively delivering, not on every idle ping.
 			if locReq.OrderID != "" {
 				var order domain.Order
 				if err := config.DB.Select("customer_id").Where("id = ?", locReq.OrderID).First(&order).Error; err == nil {
@@ -119,6 +123,12 @@ func (c *Client) ReadPump(ctx context.Context) {
 						Payload: data,
 					})
 				}
+
+				config.DB.Exec(`
+					INSERT INTO rider_locations (id, rider_id, order_id, lat, lng, speed, heading, created_at)
+					SELECT gen_random_uuid(), riders.id, ?, ?, ?, ?, ?, ?
+					FROM riders WHERE riders.user_id = ?
+				`, locReq.OrderID, locReq.Lat, locReq.Lng, locReq.Speed, locReq.Heading, time.Now().UTC(), c.userID)
 			}
 		}
 	}

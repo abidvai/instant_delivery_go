@@ -109,6 +109,7 @@ instant_delivery_go/
 | POST   | `/api/orders/:order_id/reject` | Rider declines a directly-offered batch order early (skips the offer timeout) |
 | POST   | `/api/orders/:order_id/cancel` | Customer cancels their own OPEN order                 |
 | GET    | `/api/orders/:order_id`       | Customer fetches a single order's live status          |
+| GET    | `/api/orders/:order_id/rider-location` | Lightweight, pollable fallback to the WS `RIDER_LOCATION_UPDATE` feed — active orders only |
 | GET    | `/api/orders/:order_id/events` | Full lifecycle event timeline for an order (owner customer or assigned rider) |
 | POST   | `/api/orders/:order_id/rate`  | Customer rates the rider of a DELIVERED order          |
 | GET    | `/api/orders/history`         | Customer's order history (filter by status, paginated) |
@@ -128,6 +129,7 @@ OPEN orders that sit unclaimed for 15 minutes are auto-expired by a background w
 | PUT    | `/api/admin/riders/:id/verify` | Approve/reject a rider                                        |
 | GET    | `/api/admin/configs`           | Get system config values (`max_concurrent_orders`, `route_proximity_meters`) |
 | PUT    | `/api/admin/configs/:key`      | Update a system config value — body `{"value": "..."}`       |
+| GET    | `/api/admin/orders/:order_id/location-history` | Rider's full GPS trail for an order — dispute/audit tool |
 
 ### 🔴 WebSocket
 
@@ -146,10 +148,18 @@ via `/api/admin/configs`):
 - **`max_concurrent_orders`** (default `3`) — how many CLAIMED/PICKED_UP orders a rider may hold at once. Enforced atomically inside the claim transaction (a per-rider Postgres advisory lock), so firing two claim requests at once can't bypass it.
 - **`route_proximity_meters`** (default `500`) — once a rider has an active order, any new order's pickup must be within this distance of the line between the rider's current position and their active delivery's drop point, **and** its drop must be within this distance of that same active drop point.
 
-Both distances are computed in a **single PostGIS query** (`OrderRepo.GetRouteDistances`) using
-`ST_Distance`/`ST_MakeLine` on `geography` points — not an app-level haversine loop. The pickup→route
-check is skipped if the rider has no location fix yet (`current_lat`/`current_lng` are `0,0` until
-their first `UPDATE_LOCATION` WS ping).
+Both distances are computed in PostGIS (`ST_Distance`/`ST_MakeLine` on `geography` points) — not an
+app-level haversine loop. The pickup→route check is skipped if the rider has no location fix yet
+(`current_lat`/`current_lng` are `0,0` until their first `UPDATE_LOCATION` WS ping).
+
+Two query paths share this same math (`evaluateRouteDistance`), so the rule can't drift between them:
+- **`OrderRepo.GetRouteDistances(userIDs, ...)`** — scoped to one specific rider, used at claim time.
+- **`OrderRepo.GetOnlineRouteDistances(...)`** — used by dispatch (see below). Filters by the indexed
+  `riders.is_online` column directly in SQL, instead of taking a Go-supplied list of online rider IDs —
+  so the query shape is the same whether 10 or 100,000 riders are online; no ID list ever round-trips
+  through app memory. A GiST index on `riders.current_location` (kept in sync on every
+  `UPDATE_LOCATION` ping) lets Postgres cheaply skip riders that are obviously too far away (a coarse
+  50km `ST_DWithin` pre-check) before computing the exact line distance for the rest.
 
 Claiming an order auto-appends `PICKUP`/`DROP` stops to the rider's active `Route` (see `GET /api/rider/route`).
 Stops are marked `ARRIVED` automatically as the rider progresses through the existing pickup/OTP flow
@@ -160,9 +170,13 @@ Stop *order* is currently FIFO (claim order) — no route-optimization/reorderin
 ### How a new order is dispatched
 
 A freshly-created order isn't always blasted to every online rider. `OrderService.dispatchNewOrder`
-runs one `GetRouteDistances` query against all online riders and classifies them:
+runs one `GetOnlineRouteDistances` query and classifies riders:
 
 1. **Idle riders** (no active order) — always eligible, see it via the normal `NEW_ORDER` broadcast.
+   ⚠️ **Known gap:** there's currently no distance filter for idle riders at all — every idle online
+   rider city-wide is "eligible" regardless of how far they are from the pickup. Matching among idle
+   riders today is pure first-claim-wins (no ranking, no fairness/idle-time weighting). This is the
+   next thing planned — see [Planned Features](#-planned-features).
 2. **Busy riders** whose current route the new order fits within `route_proximity_meters` — also eligible for broadcast, **and** the single best-fit one (smallest added drop distance) is additionally offered the order **directly** first:
    - They receive a one-to-one `ORDER_OFFER` WS message (not a broadcast) with a 20s window (`offerTimeoutDuration`).
    - **Accept** = call the normal `POST /api/orders/:order_id/claim`.
@@ -170,9 +184,22 @@ runs one `GetRouteDistances` query against all online riders and classifies them
    - If they do neither within 20s, it falls back to the broadcast automatically.
 3. **Everyone else** (out of range, given their current route) — never sees this order at all, not even in the broadcast feed.
 
-This is a one-shot match (try the single best busy-rider candidate, then fall back to the marketplace) —
-there's no retry chain across multiple busy candidates yet, and offer state is held in-process
-(`OrderService.offeredRider`, not persisted), so it doesn't survive an app restart.
+This is a greedy, one-shot match: try the single best busy-rider candidate for *this* order in
+isolation, then fall back to the marketplace. It does not look at other pending orders at the same
+time, so it isn't globally optimal the way a batched assignment (e.g. the Hungarian algorithm) would
+be — see [Planned Features](#-planned-features). There's also no retry chain across multiple busy
+candidates on reject/timeout yet, and offer state is held in-process (`OrderService.offeredRider`,
+not persisted), so it doesn't survive an app restart or work across multiple API instances (see
+[WebSocket TODO](#-websocket--whats-left-to-do)).
+
+### Rider GPS history (dispute/audit trail)
+
+Every `UPDATE_LOCATION` ping that's tagged with an `order_id` (i.e. sent while actively delivering
+something) is also appended to `rider_locations` — an append-only trail, separate from the
+`riders.current_lat/lng` "current position" columns. Idle pings (no `order_id`) aren't logged, so the
+table only grows during active deliveries, not on every GPS tick. Admins can pull a delivery's full
+path via `GET /api/admin/orders/:order_id/location-history` — useful for "the rider never showed up" /
+"delivery took too long" disputes.
 
 ---
 
@@ -556,7 +583,7 @@ The order flow over WS works end-to-end, but the following are still open:
 - [x] **Order cancellation over WS** — done. Customer cancel → `ORDER_CANCELLED` broadcast to riders; rider drop → `ORDER_DROPPED_BY_RIDER` to the customer.
 - [ ] **Batch-offer retry chain** — `dispatchNewOrder` only tries the single best busy-rider candidate before falling back to the open broadcast; it doesn't walk to the 2nd/3rd-best candidate on reject/timeout.
 - [ ] **Offer state durability** — `OrderService.offeredRider` (who currently holds a directed `ORDER_OFFER`) is in-process memory, not persisted — lost on restart, and won't work across multiple API instances.
-- [ ] **Horizontal scaling** — `Hub` keeps clients in an in-process `map[string]*Client`. Fine for a single instance; needs a shared layer (Redis pub/sub or similar) before running more than one API instance behind a load balancer.
+- [ ] **Horizontal scaling** — `Hub` keeps clients in an in-process `map[string]*Client`. Fine for a single instance; needs a shared layer (Redis pub/sub or similar) before running more than one API instance behind a load balancer. Note: candidate *selection* for dispatch (`GetOnlineRouteDistances`) already queries Postgres directly by `riders.is_online` rather than the Hub, so it's instance-count-agnostic — it's specifically *delivering* the WS message to whichever instance holds that rider's live connection that still needs this.
 
 ---
 
@@ -582,6 +609,9 @@ Dependency injection is done centrally in `internal/app/app.go`.
 - [x] Real-time rider location tracking (basic version live — see [WebSocket TODO](#-websocket--whats-left-to-do) for remaining gaps)
 - [x] Order cancellation flow (customer cancel + rider drop, both notify the other side over WS)
 - [x] Order batching (system offers a good-fit order directly to a busy rider, with accept/reject)
+- [x] Rider GPS history for dispute/audit (admin-only, see [batching section](#-multi-order-claiming--batching))
+- [ ] **Distance filter for idle-rider matching** — idle riders currently see every new order city-wide regardless of distance; this is the most pressing matching gap right now (see [batching section](#-multi-order-claiming--batching))
+- [ ] Batch/optimal order-rider assignment (Hungarian algorithm or similar) — current matching is greedy/one-at-a-time, not globally optimal across multiple pending orders
 - [ ] Surge pricing zones
 - [ ] Promo code system
 - [ ] bKash payment integration

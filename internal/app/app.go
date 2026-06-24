@@ -103,6 +103,8 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		// System config
 		admin.GET("/configs", a.adminHandler.GetConfigs)
 		admin.PUT("/configs/:key", a.adminHandler.UpdateConfig)
+		// Dispute/audit
+		admin.GET("/orders/:order_id/location-history", a.orderHandler.GetOrderLocationHistory)
 	}
 
 	// ── Rider (protected) ──────────────────────────────────────────────────────

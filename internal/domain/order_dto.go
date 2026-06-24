@@ -66,4 +66,14 @@ type RiderLocationDTO struct {
 	LastActiveAt time.Time `json:"last_active_at"`
 }
 
+// RiderLocationHistoryPointDTO is one point in an order's GPS trail — the
+// admin dispute/audit view (GetOrderLocationHistory).
+type RiderLocationHistoryPointDTO struct {
+	Lat       float64   `json:"lat"`
+	Lng       float64   `json:"lng"`
+	Speed     float64   `json:"speed,omitempty"`
+	Heading   float64   `json:"heading,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 

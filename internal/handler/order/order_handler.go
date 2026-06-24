@@ -337,3 +337,32 @@ func (h *OrderHandler) GetOrderEvents(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Order events fetched successfully", events)
 }
 
+// GetOrderLocationHistory returns the rider's GPS trail captured during an
+// order's delivery — admin-only dispute/audit tool.
+// GET /api/admin/orders/:order_id/location-history
+func (h *OrderHandler) GetOrderLocationHistory(c *gin.Context) {
+	role, _ := c.Get("role")
+	if role.(string) != "admin" {
+		response.Error(c, http.StatusForbidden, "Only admins can view location history", nil)
+		return
+	}
+
+	orderID := c.Param("order_id")
+	if orderID == "" {
+		response.Error(c, http.StatusBadRequest, "order_id is required", nil)
+		return
+	}
+
+	history, err := h.orderService.GetOrderLocationHistory(orderID)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if err.Error() == "order not found" {
+			status = http.StatusNotFound
+		}
+		response.Error(c, status, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Order location history fetched successfully", history)
+}
+

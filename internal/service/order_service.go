@@ -465,22 +465,20 @@ func (s *OrderService) dispatchNewOrder(order *domain.Order) {
 	s.sendNewOrder(order, eligible)
 }
 
-// routeCandidates runs a single PostGIS query (OrderRepo.GetRouteDistances)
-// against every online rider instead of looping per-rider DB calls. It
-// classifies riders into:
+// routeCandidates runs a single PostGIS query (OrderRepo.GetOnlineRouteDistances)
+// against every rider Postgres knows is online — filtered in SQL via the
+// indexed riders.is_online column, never by shipping a Go-side ID list out of
+// the in-process WS Hub and back into a query. That keeps this independent of
+// how many riders are simultaneously online (1, 100, or 100,000 — same query
+// shape either way). It classifies riders into:
 //   - eligible: idle riders (no active route) unconditionally, plus busy
 //     riders whose current route this order fits within route_proximity_meters
 //   - bestBatch: among the busy/eligible riders, the one with the smallest
 //     added drop distance — the best candidate for a direct batch offer
 func (s *OrderService) routeCandidates(order *domain.Order) (eligible []string, bestBatch string, hasBestBatch bool) {
-	onlineUserIDs := s.hub.GetOnlineRiderUserIDs()
-	if len(onlineUserIDs) == 0 {
-		return nil, "", false
-	}
-
-	rows, err := s.orderRepo.GetRouteDistances(onlineUserIDs, order.PickupLat, order.PickupLng, order.DropLat, order.DropLng)
+	rows, err := s.orderRepo.GetOnlineRouteDistances(order.PickupLat, order.PickupLng, order.DropLat, order.DropLng)
 	if err != nil {
-		fmt.Printf("[WARN] routeCandidates: GetRouteDistances error: %v\n", err)
+		fmt.Printf("[WARN] routeCandidates: GetOnlineRouteDistances error: %v\n", err)
 		return nil, "", false
 	}
 
@@ -1064,6 +1062,33 @@ func (s *OrderService) GetOrderEvents(requesterID string, orderID string) ([]dom
 	}
 
 	return s.orderRepo.GetOrderEvents(orderID)
+}
+
+// GetOrderLocationHistory returns the rider's GPS trail for an order — an
+// admin-only dispute/audit tool. Permission is gated by the handler (role ==
+// "admin"), so no ownership check is needed here.
+func (s *OrderService) GetOrderLocationHistory(orderID string) ([]domain.RiderLocationHistoryPointDTO, error) {
+	order, err := s.orderRepo.GetOrderByID(orderID)
+	if err != nil || order == nil {
+		return nil, errors.New("order not found")
+	}
+
+	points, err := s.orderRepo.GetOrderLocationHistory(orderID)
+	if err != nil {
+		return nil, err
+	}
+
+	dtoList := make([]domain.RiderLocationHistoryPointDTO, 0, len(points))
+	for _, p := range points {
+		dtoList = append(dtoList, domain.RiderLocationHistoryPointDTO{
+			Lat:       p.Lat,
+			Lng:       p.Lng,
+			Speed:     p.Speed,
+			Heading:   p.Heading,
+			CreatedAt: p.CreatedAt,
+		})
+	}
+	return dtoList, nil
 }
 
 // ─── Background Workers ───────────────────────────────────────────────────────

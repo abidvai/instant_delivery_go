@@ -62,6 +62,8 @@ type OrderRepo interface {
 	GetActiveOrderCount(riderID uuid.UUID) (int, error)
 	// GetOrderEvents returns all lifecycle events for an order, oldest first.
 	GetOrderEvents(orderID string) ([]domain.OrderEvent, error)
+	// GetOrderLocationHistory returns the rider's GPS trail for an order, oldest first.
+	GetOrderLocationHistory(orderID string) ([]domain.RiderLocation, error)
 	// CancelClaimAndReopenOrder atomically removes the claim and puts the order back to OPEN.
 	CancelClaimAndReopenOrder(orderID string, riderID uuid.UUID) error
 	// GetExpiredOpenOrders returns OPEN orders created before the given cutoff time.
@@ -71,6 +73,11 @@ type OrderRepo interface {
 	// from that route to the candidate pickup/drop point. Replaces the old
 	// per-rider Go-side haversine loop with one DB round-trip.
 	GetRouteDistances(userIDs []string, pickupLat, pickupLng, dropLat, dropLng float64) ([]domain.RouteDistanceRow, error)
+	// GetOnlineRouteDistances is GetRouteDistances' sibling for the dispatch
+	// path: filters by riders.is_online (an indexed DB column) instead of a
+	// Go-supplied ID list, so it scales independently of how many riders are
+	// online — no list of IDs ever has to round-trip through app memory.
+	GetOnlineRouteDistances(pickupLat, pickupLng, dropLat, dropLng float64) ([]domain.RouteDistanceRow, error)
 }
 
 // ConfigRepo defines admin-configurable key-value settings.

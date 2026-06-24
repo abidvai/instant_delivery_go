@@ -51,7 +51,19 @@ type OrderPartnerDTO struct {
 	Name         string  `json:"name"`
 	Phone        string  `json:"phone"`
 	ProfilePhoto string  `json:"profile_photo"`
-	Rating       float64 `json:"rating,omitempty"` // populated only for riders
+	Rating       float64 `json:"rating,omitempty"`        // populated only for riders
+	CurrentLat   float64 `json:"current_lat,omitempty"`   // rider's last known location (0,0 until their first GPS ping) — REST fallback for when the WS RIDER_LOCATION_UPDATE feed was missed
+	CurrentLng   float64 `json:"current_lng,omitempty"`
+}
+
+// RiderLocationDTO is a minimal, frequently-pollable payload for live rider
+// tracking — used as a fallback when the WS RIDER_LOCATION_UPDATE feed is
+// unavailable (flaky network, reconnecting), without the cost of fetching
+// the full order/rider objects on every poll.
+type RiderLocationDTO struct {
+	Lat          float64   `json:"lat"`
+	Lng          float64   `json:"lng"`
+	LastActiveAt time.Time `json:"last_active_at"`
 }
 
 

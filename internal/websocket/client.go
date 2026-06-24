@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"gorm.io/gorm"
 	"nhooyr.io/websocket"
 
 	"instant_delivery_go/config"
@@ -100,11 +101,13 @@ func (c *Client) ReadPump(ctx context.Context) {
 				continue
 			}
 
-			// 1. Update Rider's location in the database
+			// 1. Update Rider's location in the database — current_location is kept
+			// in sync alongside current_lat/lng for GiST-accelerated radius queries.
 			config.DB.Model(&domain.Rider{}).Where("user_id = ?", c.userID).Updates(map[string]interface{}{
-				"current_lat":    locReq.Lat,
-				"current_lng":    locReq.Lng,
-				"last_active_at": time.Now().UTC(),
+				"current_lat":      locReq.Lat,
+				"current_lng":      locReq.Lng,
+				"last_active_at":   time.Now().UTC(),
+				"current_location": gorm.Expr("ST_SetSRID(ST_MakePoint(?, ?), 4326)", locReq.Lng, locReq.Lat),
 			})
 
 			// 2. If there is an active order_id, forward the location to the customer

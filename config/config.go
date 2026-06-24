@@ -87,6 +87,15 @@ func ConnectDB() {
 		log.Println("🗺️ PostGIS extension is present or created.")
 	}
 
+	// 6. Spatial (GiST) index on riders.current_location — lets ST_DWithin
+	// radius queries skip far-away riders instead of computing exact distance
+	// for every online rider. Needed at scale; harmless at small scale.
+	if err := db.Exec("CREATE INDEX IF NOT EXISTS idx_riders_current_location ON riders USING GIST (current_location);").Error; err != nil {
+		log.Printf("[WARN] failed to create GiST index on riders.current_location: %v\n", err)
+	} else {
+		log.Println("📍 GiST index on riders.current_location is present or created.")
+	}
+
 	// Save the connection in the global DB variable
 	DB = db
 }

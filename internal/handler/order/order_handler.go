@@ -177,6 +177,32 @@ func (h *OrderHandler) GetOrder(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Order fetched successfully", order)
 }
 
+// GetRiderLocation — lightweight, frequently-pollable fallback to the WS
+// RIDER_LOCATION_UPDATE feed for when it's unavailable (reconnecting, flaky
+// network). Only valid while the order is CLAIMED/PICKED_UP.
+// GET /api/orders/:order_id/rider-location
+func (h *OrderHandler) GetRiderLocation(c *gin.Context) {
+	customerUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	orderID := c.Param("order_id")
+	if orderID == "" {
+		response.Error(c, http.StatusBadRequest, "order_id is required", nil)
+		return
+	}
+
+	location, err := h.orderService.GetRiderLocation(customerUserID.(string), orderID)
+	if err != nil {
+		response.Error(c, http.StatusNotFound, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Rider location fetched successfully", location)
+}
+
 // GetCustomerOrderHistory retrieves the order history of the authenticated customer.
 // GET /api/orders/history
 func (h *OrderHandler) GetCustomerOrderHistory(c *gin.Context) {

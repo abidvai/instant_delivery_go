@@ -13,6 +13,11 @@ type Rider struct {
 	Status          string    `gorm:"type:varchar;default:'offline'" json:"status"`
 	CurrentLat      float64   `json:"current_lat"`
 	CurrentLng      float64   `json:"current_lng"`
+	// CurrentLocation mirrors CurrentLat/CurrentLng as a PostGIS POINT, kept in
+	// sync in the same UPDATE_LOCATION write. A GiST index on this column lets
+	// Postgres use ST_DWithin to cheaply skip riders that are obviously too far
+	// away, instead of computing exact distance for every online rider.
+	CurrentLocation string    `gorm:"type:geometry(POINT,4326)" json:"-"`
 	Rating          float64   `gorm:"default:5.0" json:"rating"`
 	TotalDeliveries int       `gorm:"default:0" json:"total_deliveries"`
 	WalletBalance   float64   `gorm:"type:decimal(10,2);default:0" json:"wallet_balance"`

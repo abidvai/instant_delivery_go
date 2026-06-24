@@ -778,10 +778,42 @@ func (s *OrderService) GetOrderDetail(customerUserID string, orderID string) (*d
 				ProfilePhoto: rider.User.ProfilePhoto,
 				Rating:       rider.Rating,
 			}
+			// Rider's "current" location is only meaningful while this order is
+			// still in progress — for DELIVERED/CANCELLED orders it'd just show
+			// wherever the rider happens to be now, unrelated to this delivery.
+			if order.Status == "CLAIMED" || order.Status == "PICKED_UP" {
+				item.Partner.CurrentLat = rider.CurrentLat
+				item.Partner.CurrentLng = rider.CurrentLng
+			}
 		}
 	}
 
 	return item, nil
+}
+
+// GetRiderLocation is a lightweight, frequently-pollable fallback to the WS
+// RIDER_LOCATION_UPDATE feed — returns just lat/lng instead of the full order
+// payload, via one no-preload query (OrderRepo.GetActiveRiderLocation), so
+// it's safe to call on every poll tick at scale.
+func (s *OrderService) GetRiderLocation(customerUserID string, orderID string) (*domain.RiderLocationDTO, error) {
+	custUUID, err := uuid.Parse(customerUserID)
+	if err != nil {
+		return nil, errors.New("invalid customer ID")
+	}
+
+	lat, lng, lastActiveAt, found, err := s.orderRepo.GetActiveRiderLocation(custUUID, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errors.New("order not found, not active, or has no rider assigned yet")
+	}
+
+	return &domain.RiderLocationDTO{
+		Lat:          lat,
+		Lng:          lng,
+		LastActiveAt: lastActiveAt,
+	}, nil
 }
 
 func (s *OrderService) GetCustomerOrderHistory(customerUserID string, statusFilter string, limit, offset int) ([]domain.OrderHistoryItemDTO, error) {
@@ -835,6 +867,11 @@ func (s *OrderService) GetCustomerOrderHistory(customerUserID string, statusFilt
 				Phone:        o.Claim.Rider.User.Phone,
 				ProfilePhoto: o.Claim.Rider.User.ProfilePhoto,
 				Rating:       o.Claim.Rider.Rating,
+			}
+			// Only meaningful for orders still in progress — see GetOrderDetail.
+			if o.Status == "CLAIMED" || o.Status == "PICKED_UP" {
+				item.Partner.CurrentLat = o.Claim.Rider.CurrentLat
+				item.Partner.CurrentLng = o.Claim.Rider.CurrentLng
 			}
 		}
 

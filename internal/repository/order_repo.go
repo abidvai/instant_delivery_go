@@ -211,6 +211,38 @@ func (r *OrderRepository) GetRiderByID(riderID uuid.UUID) (*domain.Rider, error)
 	return &rider, nil
 }
 
+// GetActiveRiderLocation returns the assigned rider's current lat/lng for a
+// single active (CLAIMED/PICKED_UP) order, scoped to its owning customer, in
+// one lightweight no-preload query. Built for a polling fallback to the WS
+// RIDER_LOCATION_UPDATE feed at scale — GetOrderByID/GetRiderByID are too
+// heavy (3 preloads + a join) to call on every poll tick.
+// found=false if the order doesn't belong to this customer, isn't active, or
+// has no claim yet.
+func (r *OrderRepository) GetActiveRiderLocation(customerUserID uuid.UUID, orderID string) (lat, lng float64, lastActiveAt time.Time, found bool, err error) {
+	var result struct {
+		CurrentLat   float64
+		CurrentLng   float64
+		LastActiveAt time.Time
+	}
+	// Take (not First) — First adds an implicit ORDER BY on the destination
+	// struct's first field, which GORM mis-prefixes with the .Table() name
+	// here ("orders"."current_lat" doesn't exist; that column is on riders).
+	dbErr := r.db.Table("orders").
+		Joins("JOIN order_claims ON order_claims.order_id = orders.id AND order_claims.status = 'CLAIMED'").
+		Joins("JOIN riders ON riders.id = order_claims.rider_id").
+		Where("orders.id = ? AND orders.customer_id = ? AND orders.status IN ('CLAIMED', 'PICKED_UP')", orderID, customerUserID).
+		Select("riders.current_lat, riders.current_lng, riders.last_active_at").
+		Take(&result).Error
+
+	if errors.Is(dbErr, gorm.ErrRecordNotFound) {
+		return 0, 0, time.Time{}, false, nil
+	}
+	if dbErr != nil {
+		return 0, 0, time.Time{}, false, dbErr
+	}
+	return result.CurrentLat, result.CurrentLng, result.LastActiveAt, true, nil
+}
+
 func (r *OrderRepository) GetCustomerOrderHistory(customerID uuid.UUID, statuses []string, limit, offset int) ([]domain.Order, error) {
 	var orders []domain.Order
 	query := r.db.Model(&domain.Order{}).
@@ -327,7 +359,21 @@ func (r *OrderRepository) GetRouteDistances(userIDs []string, pickupLat, pickupL
 			LIMIT 1
 		) active ON true
 		WHERE r.user_id::text IN (?)
-	`, dropLng, dropLat, pickupLng, pickupLat, userIDs).Scan(&rows).Error
+		  AND (
+			-- Idle riders (no active route) are never filtered by distance here —
+			-- that's a product rule enforced in Go, not a query optimization.
+			active.drop_lat IS NULL
+			-- Riders who've never sent a GPS ping have no current_location to
+			-- index against; let them through so the Go-side drop-to-drop check
+			-- (which doesn't need GPS) still runs.
+			OR r.current_location IS NULL
+			-- The real filter: GiST-accelerated coarse pre-check so Postgres can
+			-- skip far-away busy riders before computing exact line distance.
+			-- 50km is intentionally generous — the real threshold
+			-- (route_proximity_meters, default 500m) is still enforced in Go.
+			OR ST_DWithin(r.current_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 50000)
+		  )
+	`, dropLng, dropLat, pickupLng, pickupLat, userIDs, pickupLng, pickupLat).Scan(&rows).Error
 	return rows, err
 }
 

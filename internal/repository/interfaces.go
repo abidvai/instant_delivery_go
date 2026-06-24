@@ -53,6 +53,9 @@ type OrderRepo interface {
 	SaveOrder(order *domain.Order) error
 	CalculateRiderAverageRating(riderID uuid.UUID) (float64, error)
 	GetRiderByID(riderID uuid.UUID) (*domain.Rider, error)
+	// GetActiveRiderLocation is a lightweight, no-preload poll endpoint for the
+	// assigned rider's current lat/lng on a single active order.
+	GetActiveRiderLocation(customerUserID uuid.UUID, orderID string) (lat, lng float64, lastActiveAt time.Time, found bool, err error)
 	GetCustomerOrderHistory(customerID uuid.UUID, statuses []string, limit, offset int) ([]domain.Order, error)
 	GetRiderOrderHistory(riderID uuid.UUID, statuses []string, limit, offset int) ([]domain.Order, error)
 	// GetActiveOrderCount returns how many CLAIMED/PICKED_UP orders the rider currently has.

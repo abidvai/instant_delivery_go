@@ -100,6 +100,10 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		admin.GET("/riders/pending", a.userHandler.GetPendingRiders)
 		admin.PUT("/riders/:id/documents/:doc_id", a.userHandler.ReviewDocument)
 		admin.PUT("/riders/:id/verify", a.userHandler.VerifyRider)
+		// User management
+		admin.GET("/users", a.userHandler.ListUsers)
+		admin.GET("/users/:id", a.userHandler.GetUserDetail)
+		admin.PUT("/users/:id/status", a.userHandler.UpdateUserStatus)
 		// System config
 		admin.GET("/configs", a.adminHandler.GetConfigs)
 		admin.PUT("/configs/:key", a.adminHandler.UpdateConfig)

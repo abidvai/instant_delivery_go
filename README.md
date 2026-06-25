@@ -130,9 +130,17 @@ OPEN orders that sit unclaimed for 15 minutes are auto-expired by a background w
 | GET    | `/api/admin/riders/pending`    | List riders pending verification                              |
 | PUT    | `/api/admin/riders/:id/documents/:doc_id` | Review a document                                  |
 | PUT    | `/api/admin/riders/:id/verify` | Approve/reject a rider                                        |
+| GET    | `/api/admin/users`              | Paginated/filtered user list — `?role=&status=&verification_status=&search=&limit=&offset=` |
+| GET    | `/api/admin/users/:id`          | Full profile of any single user (any role)                    |
+| PUT    | `/api/admin/users/:id/status`   | Suspend/reactivate a user — body `{"status": "active"\|"suspended"}` |
 | GET    | `/api/admin/configs`           | Get system config values (`max_concurrent_orders`, `route_proximity_meters`) |
 | PUT    | `/api/admin/configs/:key`      | Update a system config value — body `{"value": "..."}`       |
 | GET    | `/api/admin/orders/:order_id/location-history` | Rider's full GPS trail for an order — dispute/audit tool |
+
+Suspension is enforced at `Login` and `RefreshToken` — a suspended user can't sign in or renew their
+session. An already-issued **access** token stays valid until it naturally expires (≤24h); this avoids
+adding a DB lookup to every authenticated request just to catch a suspension immediately. Acceptable
+since refresh is blocked the moment they try to renew.
 
 ### 🔴 WebSocket
 

@@ -22,6 +22,8 @@ type UserRepo interface {
 	GetPendingRiders() ([]domain.User, error)
 	GetRiderDocument(docID string) (*domain.RiderDocument, error)
 	UpdateRiderDocument(doc *domain.RiderDocument) error
+	// GetUsersFiltered returns a paginated, filtered user list plus total count.
+	GetUsersFiltered(role, status, verificationStatus, search string, limit, offset int) ([]domain.User, int64, error)
 }
 
 // RiderRepo defines all DB operations specific to riders.

@@ -126,6 +126,10 @@ func (s *AuthService) Login(req *domain.LoginRequest) (*domain.TokenResponse, er
 		return nil, errors.New("phone number not verified — please verify your account first")
 	}
 
+	if user.Status != "active" {
+		return nil, errors.New("this account has been suspended — contact support")
+	}
+
 	if err = bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.Password)); err != nil {
 		return nil, errors.New("invalid phone number or password")
 	}
@@ -152,6 +156,9 @@ func (s *AuthService) RefreshToken(req *domain.RefreshTokenRequest) (*domain.Ref
 	user, err := s.userRepo.GetUserByID(userID)
 	if err != nil || user == nil {
 		return nil, errors.New("user not found")
+	}
+	if user.Status != "active" {
+		return nil, errors.New("this account has been suspended — contact support")
 	}
 
 	accessToken, validTill, err := jwt.GenerateToken(user.ID, string(user.Role))

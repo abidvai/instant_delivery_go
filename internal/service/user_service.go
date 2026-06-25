@@ -116,3 +116,46 @@ func (s *UserService) VerifyRider(riderID string, req *domain.VerifyRiderRequest
 	}
 	return user, nil
 }
+
+// ListUsers is the admin user-management list — paginated, filtered by
+// role/status/verification_status, and searchable by phone/name/email.
+func (s *UserService) ListUsers(role, status, verificationStatus, search string, limit, offset int) (*domain.UserListResponse, error) {
+	users, total, err := s.userRepo.GetUsersFiltered(role, status, verificationStatus, search, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	return &domain.UserListResponse{Users: users, Total: total, Limit: limit, Offset: offset}, nil
+}
+
+// GetUserDetail is the admin single-user view — full profile including
+// addresses and rider documents.
+func (s *UserService) GetUserDetail(userID string) (*domain.User, error) {
+	user, err := s.userRepo.GetUserProfile(userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return nil, errors.New("user not found")
+	}
+	return user, nil
+}
+
+// UpdateUserStatus suspends or reactivates any user account (customer,
+// rider, or admin). Suspension is enforced at Login and RefreshToken
+// (internal/service/auth_service.go) — an already-issued access token
+// remains valid until it naturally expires (≤24h), rather than adding a DB
+// lookup to every authenticated request just to catch this immediately.
+func (s *UserService) UpdateUserStatus(userID string, req *domain.UpdateUserStatusRequest) (*domain.User, error) {
+	user, err := s.userRepo.GetUserByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return nil, errors.New("user not found")
+	}
+	user.Status = req.Status
+	if err := s.userRepo.UpdateUser(user); err != nil {
+		return nil, err
+	}
+	return user, nil
+}

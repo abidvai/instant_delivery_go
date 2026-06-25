@@ -107,3 +107,42 @@ func (r *UserRepository) GetRiderDocument(docID string) (*domain.RiderDocument, 
 func (r *UserRepository) UpdateRiderDocument(doc *domain.RiderDocument) error {
 	return r.db.Save(doc).Error
 }
+
+// GetUsersFiltered returns a paginated, filtered list of users for admin
+// management, plus the total matching count (for pagination). Any filter
+// left empty is not applied. search matches phone/name/email (ILIKE).
+func (r *UserRepository) GetUsersFiltered(role, status, verificationStatus, search string, limit, offset int) ([]domain.User, int64, error) {
+	base := r.db.Model(&domain.User{})
+	if role != "" {
+		base = base.Where("role = ?", role)
+	}
+	if status != "" {
+		base = base.Where("status = ?", status)
+	}
+	if verificationStatus != "" {
+		base = base.Where("verification_status = ?", verificationStatus)
+	}
+	if search != "" {
+		like := "%" + search + "%"
+		base = base.Where("phone ILIKE ? OR name ILIKE ? OR email ILIKE ?", like, like, like)
+	}
+
+	var total int64
+	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	query := base.Session(&gorm.Session{}).Order("created_at DESC")
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
+	if offset > 0 {
+		query = query.Offset(offset)
+	}
+
+	var users []domain.User
+	if err := query.Find(&users).Error; err != nil {
+		return nil, 0, err
+	}
+	return users, total, nil
+}

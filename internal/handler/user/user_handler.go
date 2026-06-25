@@ -2,6 +2,7 @@ package user
 
 import (
 	"net/http"
+	"strconv"
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/service"
@@ -141,4 +142,78 @@ func (h *UserHandler) VerifyRider(c *gin.Context) {
 		"created_at":          user.CreatedAt,
 		"updated_at":          user.UpdatedAt,
 	})
+}
+
+// ListUsers — admin: paginated, filtered, searchable list of all users.
+// GET /api/admin/users?role=&status=&verification_status=&search=&limit=&offset=
+func (h *UserHandler) ListUsers(c *gin.Context) {
+	role, exists := c.Get("role")
+	if !exists || role.(string) != string(domain.RoleAdmin) {
+		response.Error(c, http.StatusForbidden, "Only admin can perform this action", nil)
+		return
+	}
+
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	if limit <= 0 {
+		limit = 20
+	}
+	offset, _ := strconv.Atoi(c.Query("offset"))
+
+	result, err := h.userService.ListUsers(c.Query("role"), c.Query("status"), c.Query("verification_status"), c.Query("search"), limit, offset)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Users fetched successfully", result)
+}
+
+// GetUserDetail — admin: full profile of a single user (any role).
+// GET /api/admin/users/:id
+func (h *UserHandler) GetUserDetail(c *gin.Context) {
+	role, exists := c.Get("role")
+	if !exists || role.(string) != string(domain.RoleAdmin) {
+		response.Error(c, http.StatusForbidden, "Only admin can perform this action", nil)
+		return
+	}
+
+	user, err := h.userService.GetUserDetail(c.Param("id"))
+	if err != nil {
+		status := http.StatusInternalServerError
+		if err.Error() == "user not found" {
+			status = http.StatusNotFound
+		}
+		response.Error(c, status, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "User fetched successfully", user)
+}
+
+// UpdateUserStatus — admin: suspend or reactivate a user (any role).
+// PUT /api/admin/users/:id/status
+func (h *UserHandler) UpdateUserStatus(c *gin.Context) {
+	role, exists := c.Get("role")
+	if !exists || role.(string) != string(domain.RoleAdmin) {
+		response.Error(c, http.StatusForbidden, "Only admin can perform this action", nil)
+		return
+	}
+
+	var req domain.UpdateUserStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	user, err := h.userService.UpdateUserStatus(c.Param("id"), &req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if err.Error() == "user not found" {
+			status = http.StatusNotFound
+		}
+		response.Error(c, status, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "User status updated successfully", user)
 }

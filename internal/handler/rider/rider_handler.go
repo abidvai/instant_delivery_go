@@ -191,6 +191,31 @@ func (h *RiderHandler) UpdateProfile(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Rider profile updated successfully", domain.MapToRiderProfileResponse(profile))
 }
 
+// UpdateLocation is the REST fallback to the WS UPDATE_LOCATION message, for
+// clients that can't maintain a live WS connection (backgrounded app, flaky
+// network).
+// PUT /api/rider/location
+func (h *RiderHandler) UpdateLocation(c *gin.Context) {
+	riderUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	var req domain.UpdateRiderLocationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	if err := h.riderService.UpdateLocation(riderUserID.(string), &req); err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Location updated successfully", nil)
+}
+
 // GetActiveRoute returns the rider's current active route with all stops in sequence.
 // GET /api/rider/route
 func (h *RiderHandler) GetActiveRoute(c *gin.Context) {
@@ -282,4 +307,3 @@ func (h *RiderHandler) DropOrder(c *gin.Context) {
 
 	response.Success(c, http.StatusOK, "Order dropped. It is now available for other riders.", nil)
 }
-

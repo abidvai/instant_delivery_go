@@ -27,6 +27,16 @@ type UpdateRiderProfileRequest struct {
 	FuelType    string `json:"fuel_type"`
 }
 
+// UpdateRiderLocationRequest is the REST fallback to the WS UPDATE_LOCATION
+// message, for clients that can't maintain a live WS connection.
+type UpdateRiderLocationRequest struct {
+	Lat     float64 `json:"lat" binding:"required"`
+	Lng     float64 `json:"lng" binding:"required"`
+	Speed   float64 `json:"speed"`
+	Heading float64 `json:"heading"`
+	OrderID string  `json:"order_id"`
+}
+
 type RiderProfileResponse struct {
 	RiderID            string             `json:"rider_id"`
 	UserID             string             `json:"user_id"`
@@ -91,6 +101,3 @@ func MapToRiderProfileResponse(rider *Rider) *RiderProfileResponse {
 
 	return resp
 }
-
-
-

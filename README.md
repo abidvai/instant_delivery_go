@@ -94,6 +94,7 @@ instant_delivery_go/
 | POST   | `/api/rider/apply-verification`             | Submit verification documents                        |
 | GET    | `/api/rider/profile`                        | Get rider profile (status, rating, vehicle, wallet)   |
 | PUT    | `/api/rider/profile`                        | Update online status and/or vehicle info              |
+| PUT    | `/api/rider/location`                       | REST fallback to the WS `UPDATE_LOCATION` message — for clients that can't hold a live WS connection |
 | GET    | `/api/rider/orders/history`                 | Rider's order history (filter by status, paginated)  |
 | POST   | `/api/rider/orders/:order_id/pickup`        | Confirm parcel pickup                                 |
 | POST   | `/api/rider/orders/:order_id/generate-otp`  | Generate delivery OTP                                 |
@@ -563,7 +564,12 @@ Every message uses the same envelope: `{ "type": "...", "payload": { ... } }`.
 
 | Type              | Sent by | Payload                                          | Effect                                                          |
 | ----------------- | ------- | ------------------------------------------------- | ---------------------------------------------------------------- |
-| `UPDATE_LOCATION` | Rider   | `{ "lat": 23.8, "lng": 90.4, "order_id": "..." }` | Persists rider's location; if `order_id` is set, relays it to that order's customer as `RIDER_LOCATION_UPDATE` |
+| `UPDATE_LOCATION` | Rider   | `{ "lat": 23.8, "lng": 90.4, "speed": 12.5, "heading": 90, "order_id": "..." }` | Persists rider's location; if `order_id` is set, relays it to that order's customer as `RIDER_LOCATION_UPDATE` and appends a GPS trail point |
+
+`PUT /api/rider/location` is the REST equivalent of this message (same body, same effect) for clients
+that can't hold a live WS connection. Both transports call the exact same repository methods
+(`RiderRepo.UpdateLocation`, `OrderRepo.AppendRiderLocationHistory`/`GetOrderCustomerID`), so they
+can't drift on what a location update actually does.
 
 Example push:
 

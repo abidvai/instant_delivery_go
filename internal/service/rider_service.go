@@ -1,7 +1,9 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"instant_delivery_go/internal/domain"
@@ -12,11 +14,12 @@ import (
 type RiderService struct {
 	riderRepo repository.RiderRepo // interface
 	userRepo  repository.UserRepo  // interface
+	orderRepo repository.OrderRepo // interface
 	hub       *ws.Hub
 }
 
-func NewRiderService(riderRepo repository.RiderRepo, userRepo repository.UserRepo, hub *ws.Hub) *RiderService {
-	return &RiderService{riderRepo: riderRepo, userRepo: userRepo, hub: hub}
+func NewRiderService(riderRepo repository.RiderRepo, userRepo repository.UserRepo, orderRepo repository.OrderRepo, hub *ws.Hub) *RiderService {
+	return &RiderService{riderRepo: riderRepo, userRepo: userRepo, orderRepo: orderRepo, hub: hub}
 }
 
 func (s *RiderService) ApplyVerification(userID string, req *domain.RiderVerificationApplyRequest) error {
@@ -181,3 +184,35 @@ func (s *RiderService) UpdateRiderProfile(userID string, req *domain.UpdateRider
 	return rider, nil
 }
 
+// UpdateLocation is the REST counterpart to the WS UPDATE_LOCATION message —
+// same effect, for clients that can't maintain a WS connection (backgrounded
+// app, flaky network). Shares the exact same repository methods as the WS
+// handler (internal/websocket/client.go), so the two transports can never
+// drift on what a location update actually does.
+func (s *RiderService) UpdateLocation(riderUserID string, req *domain.UpdateRiderLocationRequest) error {
+	if err := s.riderRepo.UpdateLocation(riderUserID, req.Lat, req.Lng); err != nil {
+		return err
+	}
+
+	if req.OrderID == "" {
+		return nil
+	}
+
+	if err := s.orderRepo.AppendRiderLocationHistory(req.OrderID, riderUserID, req.Lat, req.Lng, req.Speed, req.Heading); err != nil {
+		fmt.Printf("[WARN] UpdateLocation: AppendRiderLocationHistory error: %v\n", err)
+	}
+
+	customerID, err := s.orderRepo.GetOrderCustomerID(req.OrderID)
+	if err != nil || customerID == "" {
+		return nil
+	}
+	payload, _ := json.Marshal(map[string]interface{}{
+		"lat":      req.Lat,
+		"lng":      req.Lng,
+		"order_id": req.OrderID,
+		"speed":    req.Speed,
+		"heading":  req.Heading,
+	})
+	s.hub.SendToUser(customerID, ws.Message{Type: "RIDER_LOCATION_UPDATE", Payload: payload})
+	return nil
+}

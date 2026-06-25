@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"time"
+
 	"instant_delivery_go/internal/domain"
 
 	"github.com/google/uuid"
@@ -51,3 +53,20 @@ func (r *RiderRepository) HasActiveOrders(riderID uuid.UUID) (bool, error) {
 	return count > 0, nil
 }
 
+// UpdateLocation updates a rider's current position — both the plain
+// lat/lng columns and the PostGIS current_location geometry (the latter via
+// raw SQL since it's marked read-only `->` on the model: GORM's map Updates
+// would otherwise silently drop it).
+func (r *RiderRepository) UpdateLocation(userID string, lat, lng float64) error {
+	if err := r.db.Model(&domain.Rider{}).Where("user_id = ?", userID).Updates(map[string]interface{}{
+		"current_lat":    lat,
+		"current_lng":    lng,
+		"last_active_at": time.Now().UTC(),
+	}).Error; err != nil {
+		return err
+	}
+	return r.db.Exec(
+		"UPDATE riders SET current_location = ST_SetSRID(ST_MakePoint(?, ?), 4326) WHERE user_id = ?",
+		lng, lat, userID,
+	).Error
+}

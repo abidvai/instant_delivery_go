@@ -61,7 +61,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	// 2. Services — receive interfaces, not concrete types
 	a.authService = service.NewAuthService(a.userRepo)
 	a.userService = service.NewUserService(a.userRepo)
-	a.riderService = service.NewRiderService(a.riderRepo, a.userRepo, hub)
+	a.riderService = service.NewRiderService(a.riderRepo, a.userRepo, a.orderRepo, hub)
 	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, hub)
 
 	// 3. Handlers — receive services
@@ -114,6 +114,7 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		rider.POST("/apply-verification", a.riderHandler.ApplyVerification)
 		rider.GET("/profile", a.riderHandler.GetProfile)
 		rider.PUT("/profile", a.riderHandler.UpdateProfile)
+		rider.PUT("/location", a.riderHandler.UpdateLocation)
 		rider.GET("/orders/history", a.orderHandler.GetRiderOrderHistory)
 
 		// Delivery OTP flow
@@ -152,4 +153,3 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 func (a *App) StartWorkers(ctx context.Context) {
 	a.orderService.StartTimeoutWorker(ctx)
 }
-

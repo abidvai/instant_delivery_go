@@ -9,6 +9,7 @@ import (
 
 	"instant_delivery_go/config"
 	"instant_delivery_go/internal/domain"
+	"instant_delivery_go/internal/repository"
 )
 
 const (
@@ -78,6 +79,9 @@ func (c *Client) ReadPump(ctx context.Context) {
 		c.hub.Unregister(c)
 	}()
 
+	riderRepo := repository.NewRiderRepository(config.DB)
+	orderRepo := repository.NewOrderRepository(config.DB)
+
 	for {
 		_, data, err := c.conn.Read(ctx)
 		if err != nil {
@@ -102,39 +106,22 @@ func (c *Client) ReadPump(ctx context.Context) {
 				continue
 			}
 
-			// 1. Update Rider's location in the database.
-			config.DB.Model(&domain.Rider{}).Where("user_id = ?", c.userID).Updates(map[string]interface{}{
-				"current_lat":    locReq.Lat,
-				"current_lng":    locReq.Lng,
-				"last_active_at": time.Now().UTC(),
-			})
+			// Same repository methods as the REST PUT /api/rider/location fallback
+			// (internal/service/rider_service.go UpdateLocation) — the two
+			// transports can never drift on what a location update actually does.
+			riderRepo.UpdateLocation(c.userID, locReq.Lat, locReq.Lng)
 
-			// current_location is read-only (`->`) on the Rider model — GORM's map
-			// Updates silently drops it, so it needs its own raw SQL write, same
-			// pattern as orders.pickup_location/drop_location. Kept in sync here
-			// so the GiST index can accelerate radius queries.
-			config.DB.Exec(
-				"UPDATE riders SET current_location = ST_SetSRID(ST_MakePoint(?, ?), 4326) WHERE user_id = ?",
-				locReq.Lng, locReq.Lat, c.userID,
-			)
-
-			// 2. If there is an active order_id, forward the location to the customer
+			// If there is an active order_id, forward the location to the customer
 			// and append to the order's GPS trail (admin dispute/audit history) —
 			// logged only while actively delivering, not on every idle ping.
 			if locReq.OrderID != "" {
-				var order domain.Order
-				if err := config.DB.Select("customer_id").Where("id = ?", locReq.OrderID).First(&order).Error; err == nil {
-					c.hub.SendToUser(order.CustomerID.String(), Message{
+				if customerID, err := orderRepo.GetOrderCustomerID(locReq.OrderID); err == nil && customerID != "" {
+					c.hub.SendToUser(customerID, Message{
 						Type:    "RIDER_LOCATION_UPDATE",
 						Payload: data,
 					})
 				}
-
-				config.DB.Exec(`
-					INSERT INTO rider_locations (id, rider_id, order_id, lat, lng, speed, heading, created_at)
-					SELECT gen_random_uuid(), riders.id, ?, ?, ?, ?, ?, ?
-					FROM riders WHERE riders.user_id = ?
-				`, locReq.OrderID, locReq.Lat, locReq.Lng, locReq.Speed, locReq.Heading, time.Now().UTC(), c.userID)
+				orderRepo.AppendRiderLocationHistory(locReq.OrderID, c.userID, locReq.Lat, locReq.Lng, locReq.Speed, locReq.Heading)
 			}
 		}
 	}

@@ -459,6 +459,27 @@ func (r *OrderRepository) GetOrderLocationHistory(orderID string) ([]domain.Ride
 	return points, err
 }
 
+// AppendRiderLocationHistory logs one GPS trail point for an order, resolving
+// the rider's own ID from their userID in the same query. Shared by the WS
+// UPDATE_LOCATION handler and the REST PUT /api/rider/location fallback, so
+// the two transports can never log this differently.
+func (r *OrderRepository) AppendRiderLocationHistory(orderID string, riderUserID string, lat, lng, speed, heading float64) error {
+	return r.db.Exec(`
+		INSERT INTO rider_locations (id, rider_id, order_id, lat, lng, speed, heading, created_at)
+		SELECT gen_random_uuid(), riders.id, ?, ?, ?, ?, ?, ?
+		FROM riders WHERE riders.user_id = ?
+	`, orderID, lat, lng, speed, heading, time.Now().UTC(), riderUserID).Error
+}
+
+// GetOrderCustomerID is a single-column lookup (no preloads) for forwarding
+// RIDER_LOCATION_UPDATE to the right customer — cheap enough to call on
+// every location ping, unlike GetOrderByID's 3 preloads.
+func (r *OrderRepository) GetOrderCustomerID(orderID string) (string, error) {
+	var customerID string
+	err := r.db.Table("orders").Where("id = ?", orderID).Pluck("customer_id", &customerID).Error
+	return customerID, err
+}
+
 // CancelClaimAndReopenOrder atomically removes the claim record and reverts the
 // order status from CLAIMED back to OPEN so other riders can pick it up.
 func (r *OrderRepository) CancelClaimAndReopenOrder(orderID string, riderID uuid.UUID) error {
@@ -484,4 +505,3 @@ func (r *OrderRepository) GetExpiredOpenOrders(cutoff time.Time) ([]domain.Order
 	err := r.db.Where("status = 'OPEN' AND created_at < ?", cutoff).Find(&orders).Error
 	return orders, err
 }
-

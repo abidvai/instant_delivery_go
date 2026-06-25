@@ -32,6 +32,8 @@ type RiderRepo interface {
 	UpdateRider(rider *domain.Rider) error
 	UpdateVehicle(vehicle *domain.Vehicle) error
 	HasActiveOrders(riderID uuid.UUID) (bool, error)
+	// UpdateLocation updates the rider's current_lat/lng/current_location/last_active_at.
+	UpdateLocation(userID string, lat, lng float64) error
 }
 
 // OrderRepo defines all DB operations for orders, claims, and events.
@@ -64,6 +66,10 @@ type OrderRepo interface {
 	GetOrderEvents(orderID string) ([]domain.OrderEvent, error)
 	// GetOrderLocationHistory returns the rider's GPS trail for an order, oldest first.
 	GetOrderLocationHistory(orderID string) ([]domain.RiderLocation, error)
+	// AppendRiderLocationHistory logs one GPS trail point for an order.
+	AppendRiderLocationHistory(orderID string, riderUserID string, lat, lng, speed, heading float64) error
+	// GetOrderCustomerID is a cheap single-column lookup of an order's customer_id.
+	GetOrderCustomerID(orderID string) (string, error)
 	// CancelClaimAndReopenOrder atomically removes the claim and puts the order back to OPEN.
 	CancelClaimAndReopenOrder(orderID string, riderID uuid.UUID) error
 	// GetExpiredOpenOrders returns OPEN orders created before the given cutoff time.

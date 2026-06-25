@@ -19,7 +19,11 @@ type Rider struct {
 	// sync in the same UPDATE_LOCATION write. A GiST index on this column lets
 	// Postgres use ST_DWithin to cheaply skip riders that are obviously too far
 	// away, instead of computing exact distance for every online rider.
-	CurrentLocation string    `gorm:"type:geometry(POINT,4326)" json:"-"`
+	// `->` (read-only) + pointer: GORM must never write this via a normal
+	// Create/Save with the Go zero value — an empty string isn't valid
+	// geometry and Postgres rejects the insert. It's only ever set via the
+	// explicit gorm.Expr(ST_SetSRID(...)) raw update in the WS location handler.
+	CurrentLocation *string   `gorm:"->;type:geometry(POINT,4326)" json:"-"`
 	Rating          float64   `gorm:"default:5.0" json:"rating"`
 	TotalDeliveries int       `gorm:"default:0" json:"total_deliveries"`
 	WalletBalance   float64   `gorm:"type:decimal(10,2);default:0" json:"wallet_balance"`

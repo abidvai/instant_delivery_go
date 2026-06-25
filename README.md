@@ -2,6 +2,8 @@
 
 A production-ready instant delivery platform backend built with **Go**, featuring real-time order dispatch via WebSocket, OTP-based delivery verification, rider management, and payment integration.
 
+📊 See [docs/ACTIVITY_DIAGRAM.md](docs/ACTIVITY_DIAGRAM.md) for the full order lifecycle, A-Z, as a diagram.
+
 ---
 
 ## 🧱 Tech Stack
@@ -172,11 +174,14 @@ Stop *order* is currently FIFO (claim order) — no route-optimization/reorderin
 A freshly-created order isn't always blasted to every online rider. `OrderService.dispatchNewOrder`
 runs one `GetOnlineRouteDistances` query and classifies riders:
 
-1. **Idle riders** (no active order) — always eligible, see it via the normal `NEW_ORDER` broadcast.
-   ⚠️ **Known gap:** there's currently no distance filter for idle riders at all — every idle online
-   rider city-wide is "eligible" regardless of how far they are from the pickup. Matching among idle
-   riders today is pure first-claim-wins (no ranking, no fairness/idle-time weighting). This is the
-   next thing planned — see [Planned Features](#-planned-features).
+1. **Idle riders** (no active order) — reached via an **expanding-radius broadcast**, not a flat
+   city-wide blast: `NEW_ORDER` goes out immediately to idle riders within 2km of the pickup. If the
+   order is still unclaimed after 15s (`idleRiderRadiusStep`), it additionally reaches the 2-4km ring,
+   then 4-6km after another 15s. Capped at 6km — beyond that a rider is no longer "instant" away in
+   city traffic, so it's left to the 15-minute order-expiry worker instead of force-matching someone
+   too far. Riders with no GPS fix yet (`current_location IS NULL`) are excluded from every tier — we
+   don't know where they are, so they can't be placed in any ring. Within a tier it's still first-claim-wins
+   (no ranking/fairness weighting yet — see [Planned Features](#-planned-features)).
 2. **Busy riders** whose current route the new order fits within `route_proximity_meters` — also eligible for broadcast, **and** the single best-fit one (smallest added drop distance) is additionally offered the order **directly** first:
    - They receive a one-to-one `ORDER_OFFER` WS message (not a broadcast) with a 20s window (`offerTimeoutDuration`).
    - **Accept** = call the normal `POST /api/orders/:order_id/claim`.
@@ -579,7 +584,7 @@ The order flow over WS works end-to-end, but the following are still open:
 - [ ] **Browser ticket auth** — `/api/ws-ticket` is referenced in the docs/snippets above but does not exist yet. Needed before any browser (non-Flutter) client can connect, since browsers can't set custom headers on the WS handshake.
 - [ ] **Lock down origin checking** — `ServeWS` currently accepts the upgrade with `InsecureSkipVerify: true` (see `internal/websocket/handler.go`). Needs `OriginPatterns` set to the real frontend origin(s) before going to production.
 - [ ] **Heartbeat / dead-connection cleanup** — no ping/pong or idle timeout; a half-open TCP connection (phone sleep, lost signal) stays registered in the `Hub` until the next failed write.
-- [x] **Geo-filtered `NEW_ORDER` broadcast** — done. `dispatchNewOrder`/`routeCandidates` now filter via a single PostGIS query (`GetRouteDistances`) so busy riders only see orders that fit their current route; idle riders still see everything. See [batching](#-multi-order-claiming--batching).
+- [x] **Geo-filtered `NEW_ORDER` broadcast** — done for both busy riders (`route_proximity_meters`) and idle riders (expanding-radius broadcast, capped at 6km). See [batching](#-multi-order-claiming--batching).
 - [x] **Order cancellation over WS** — done. Customer cancel → `ORDER_CANCELLED` broadcast to riders; rider drop → `ORDER_DROPPED_BY_RIDER` to the customer.
 - [ ] **Batch-offer retry chain** — `dispatchNewOrder` only tries the single best busy-rider candidate before falling back to the open broadcast; it doesn't walk to the 2nd/3rd-best candidate on reject/timeout.
 - [ ] **Offer state durability** — `OrderService.offeredRider` (who currently holds a directed `ORDER_OFFER`) is in-process memory, not persisted — lost on restart, and won't work across multiple API instances.
@@ -610,8 +615,9 @@ Dependency injection is done centrally in `internal/app/app.go`.
 - [x] Order cancellation flow (customer cancel + rider drop, both notify the other side over WS)
 - [x] Order batching (system offers a good-fit order directly to a busy rider, with accept/reject)
 - [x] Rider GPS history for dispute/audit (admin-only, see [batching section](#-multi-order-claiming--batching))
-- [ ] **Distance filter for idle-rider matching** — idle riders currently see every new order city-wide regardless of distance; this is the most pressing matching gap right now (see [batching section](#-multi-order-claiming--batching))
+- [x] Distance filter for idle-rider matching — expanding-radius broadcast (2km → 4km → 6km, 15s steps), see [batching section](#-multi-order-claiming--batching)
 - [ ] Batch/optimal order-rider assignment (Hungarian algorithm or similar) — current matching is greedy/one-at-a-time, not globally optimal across multiple pending orders
+- [ ] Fairness/idle-time weighting within a radius tier — currently first-claim-wins among everyone in the same ring
 - [ ] Surge pricing zones
 - [ ] Promo code system
 - [ ] bKash payment integration

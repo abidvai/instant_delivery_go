@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"gorm.io/gorm"
 	"nhooyr.io/websocket"
 
 	"instant_delivery_go/config"
@@ -103,14 +102,21 @@ func (c *Client) ReadPump(ctx context.Context) {
 				continue
 			}
 
-			// 1. Update Rider's location in the database — current_location is kept
-			// in sync alongside current_lat/lng for GiST-accelerated radius queries.
+			// 1. Update Rider's location in the database.
 			config.DB.Model(&domain.Rider{}).Where("user_id = ?", c.userID).Updates(map[string]interface{}{
-				"current_lat":      locReq.Lat,
-				"current_lng":      locReq.Lng,
-				"last_active_at":   time.Now().UTC(),
-				"current_location": gorm.Expr("ST_SetSRID(ST_MakePoint(?, ?), 4326)", locReq.Lng, locReq.Lat),
+				"current_lat":    locReq.Lat,
+				"current_lng":    locReq.Lng,
+				"last_active_at": time.Now().UTC(),
 			})
+
+			// current_location is read-only (`->`) on the Rider model — GORM's map
+			// Updates silently drops it, so it needs its own raw SQL write, same
+			// pattern as orders.pickup_location/drop_location. Kept in sync here
+			// so the GiST index can accelerate radius queries.
+			config.DB.Exec(
+				"UPDATE riders SET current_location = ST_SetSRID(ST_MakePoint(?, ?), 4326) WHERE user_id = ?",
+				locReq.Lng, locReq.Lat, c.userID,
+			)
 
 			// 2. If there is an active order_id, forward the location to the customer
 			// and append to the order's GPS trail (admin dispute/audit history) —

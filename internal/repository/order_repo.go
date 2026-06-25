@@ -398,6 +398,7 @@ func (r *OrderRepository) GetOnlineRouteDistances(pickupLat, pickupLng, dropLat,
 			r.current_lat,
 			r.current_lng,
 			(active.drop_lat IS NOT NULL) AS has_active_route,
+			(r.current_location IS NOT NULL) AS has_location_fix,
 			COALESCE(
 				ST_Distance(
 					ST_SetSRID(ST_MakePoint(active.drop_lng, active.drop_lat), 4326)::geography,
@@ -412,7 +413,17 @@ func (r *OrderRepository) GetOnlineRouteDistances(pickupLat, pickupLng, dropLat,
 					)::geography,
 					ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography
 				), 0
-			) AS pickup_to_route_meters
+			) AS pickup_to_route_meters,
+			-- For idle riders (no active route): straight-line distance from their
+			-- current position to this order's pickup, used by the expanding-radius
+			-- broadcast. Meaningless when has_location_fix is false — Go must check
+			-- that flag rather than trusting a COALESCE(...,0) "0m away" here.
+			COALESCE(
+				ST_Distance(
+					r.current_location,
+					ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography
+				), 0
+			) AS pickup_distance_meters
 		FROM riders r
 		LEFT JOIN LATERAL (
 			SELECT o.drop_lat, o.drop_lng
@@ -428,7 +439,7 @@ func (r *OrderRepository) GetOnlineRouteDistances(pickupLat, pickupLng, dropLat,
 			OR r.current_location IS NULL
 			OR ST_DWithin(r.current_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 50000)
 		  )
-	`, dropLng, dropLat, pickupLng, pickupLat, pickupLng, pickupLat).Scan(&rows).Error
+	`, dropLng, dropLat, pickupLng, pickupLat, pickupLng, pickupLat, pickupLng, pickupLat).Scan(&rows).Error
 	return rows, err
 }
 

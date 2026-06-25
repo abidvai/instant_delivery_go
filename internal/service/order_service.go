@@ -457,12 +457,19 @@ type orderClaimedPayload struct {
 // order is offered to that one rider first with accept/reject; otherwise it
 // goes straight to the open marketplace broadcast.
 func (s *OrderService) dispatchNewOrder(order *domain.Order) {
-	eligible, bestBatch, hasBestBatch := s.routeCandidates(order)
+	idleRiders, busyEligible, bestBatch, hasBestBatch := s.routeCandidates(order)
 	if hasBestBatch {
 		s.offerOrderToRider(order, bestBatch)
 		return
 	}
-	s.sendNewOrder(order, eligible)
+	s.broadcastToMarketplace(order, idleRiders, busyEligible)
+}
+
+// idleRiderCandidate is an idle (no active order) online rider and their
+// straight-line distance to a candidate order's pickup.
+type idleRiderCandidate struct {
+	userID   string
+	distance float64
 }
 
 // routeCandidates runs a single PostGIS query (OrderRepo.GetOnlineRouteDistances)
@@ -471,33 +478,112 @@ func (s *OrderService) dispatchNewOrder(order *domain.Order) {
 // the in-process WS Hub and back into a query. That keeps this independent of
 // how many riders are simultaneously online (1, 100, or 100,000 — same query
 // shape either way). It classifies riders into:
-//   - eligible: idle riders (no active route) unconditionally, plus busy
-//     riders whose current route this order fits within route_proximity_meters
-//   - bestBatch: among the busy/eligible riders, the one with the smallest
-//     added drop distance — the best candidate for a direct batch offer
-func (s *OrderService) routeCandidates(order *domain.Order) (eligible []string, bestBatch string, hasBestBatch bool) {
+//   - idleRiders: riders with no active order, with their distance to pickup
+//     (for the expanding-radius broadcast — see broadcastToMarketplace).
+//     Riders with no GPS fix yet are dropped entirely; we don't know where
+//     they are, so they can't be placed in any radius tier.
+//   - busyEligible: busy riders whose current route fits route_proximity_meters
+//   - bestBatch: among busyEligible, the one with the smallest added drop
+//     distance — the best candidate for a direct batch offer
+func (s *OrderService) routeCandidates(order *domain.Order) (idleRiders []idleRiderCandidate, busyEligible []string, bestBatch string, hasBestBatch bool) {
 	rows, err := s.orderRepo.GetOnlineRouteDistances(order.PickupLat, order.PickupLng, order.DropLat, order.DropLng)
 	if err != nil {
 		fmt.Printf("[WARN] routeCandidates: GetOnlineRouteDistances error: %v\n", err)
-		return nil, "", false
+		return nil, nil, "", false
 	}
 
 	maxDist := s.routeProximityMeters()
 	bestDist := math.MaxFloat64
 
 	for _, row := range rows {
+		if !row.HasActiveRoute {
+			if row.HasLocationFix {
+				idleRiders = append(idleRiders, idleRiderCandidate{userID: row.UserID, distance: row.PickupDistanceMeters})
+			}
+			continue
+		}
 		dist, err := evaluateRouteDistance(row, maxDist)
 		if err != nil {
-			continue // doesn't fit this rider's route — excluded entirely
+			continue // doesn't fit this busy rider's route — excluded entirely
 		}
-		eligible = append(eligible, row.UserID)
-		if row.HasActiveRoute && dist < bestDist {
+		busyEligible = append(busyEligible, row.UserID)
+		if dist < bestDist {
 			bestDist = dist
 			bestBatch = row.UserID
 			hasBestBatch = true
 		}
 	}
-	return eligible, bestBatch, hasBestBatch
+	return idleRiders, busyEligible, bestBatch, hasBestBatch
+}
+
+// idleRiderRadiusTiers is the expanding search radius (meters) for idle
+// riders: NEW_ORDER reaches riders within tier[0] immediately. If the order
+// is still unclaimed after idleRiderRadiusStep, it additionally reaches
+// riders within tier[1], and so on — mirrors how real dispatch systems widen
+// the search instead of using one fixed radius for every area (a fixed wide
+// radius would defeat "instant" delivery; a fixed narrow one would leave
+// orders unmatched in lower-density areas).
+//
+// Capped at 6km — beyond that, a rider is no longer "instant" away (30-45+
+// min in city traffic). If no one's within 6km, the existing 15-minute
+// order-expiry (StartTimeoutWorker) is the honest answer: tell the customer
+// no one's available, rather than force-matching someone too far to be fast.
+var idleRiderRadiusTiers = []float64{2000, 4000, 6000}
+
+const idleRiderRadiusStep = 15 * time.Second
+
+// broadcastToMarketplace sends NEW_ORDER to busy-eligible riders immediately
+// (already a small, tightly-scoped set via route_proximity_meters) and to
+// idle riders within the first radius tier, then widens the idle search
+// radius over time via expandIdleRadius until the order is claimed.
+func (s *OrderService) broadcastToMarketplace(order *domain.Order, idleRiders []idleRiderCandidate, busyEligible []string) {
+	recipients := append([]string{}, busyEligible...)
+	recipients = append(recipients, ridersWithinTier(idleRiders, idleRiderRadiusTiers[0])...)
+	s.sendNewOrder(order, recipients)
+
+	go s.expandIdleRadius(order, idleRiders, 1)
+}
+
+// expandIdleRadius widens the idle-rider search radius one tier at a time,
+// stopping once the order is no longer OPEN (claimed/expired/cancelled) or
+// the tiers run out.
+func (s *OrderService) expandIdleRadius(order *domain.Order, idleRiders []idleRiderCandidate, tierIndex int) {
+	if tierIndex >= len(idleRiderRadiusTiers) {
+		return
+	}
+	time.Sleep(idleRiderRadiusStep)
+
+	fresh, err := s.orderRepo.GetOrderByID(order.ID.String())
+	if err != nil || fresh == nil || fresh.Status != "OPEN" {
+		return // already claimed (or vanished) — no need to widen further
+	}
+
+	ring := ridersInRing(idleRiders, idleRiderRadiusTiers[tierIndex-1], idleRiderRadiusTiers[tierIndex])
+	if len(ring) > 0 {
+		s.sendNewOrder(fresh, ring)
+	}
+
+	s.expandIdleRadius(order, idleRiders, tierIndex+1)
+}
+
+func ridersWithinTier(idleRiders []idleRiderCandidate, maxDist float64) []string {
+	var ids []string
+	for _, c := range idleRiders {
+		if c.distance <= maxDist {
+			ids = append(ids, c.userID)
+		}
+	}
+	return ids
+}
+
+func ridersInRing(idleRiders []idleRiderCandidate, minDist, maxDist float64) []string {
+	var ids []string
+	for _, c := range idleRiders {
+		if c.distance > minDist && c.distance <= maxDist {
+			ids = append(ids, c.userID)
+		}
+	}
+	return ids
 }
 
 type orderOfferPayload struct {
@@ -585,11 +671,12 @@ func (s *OrderService) clearOfferIfHeldBy(orderID string, riderUserID string) bo
 	return true
 }
 
-// broadcastNewOrder sends NEW_ORDER to every online rider who could actually
-// claim this order (idle riders, plus busy riders whose route it fits).
+// broadcastNewOrder routes order to the open marketplace: busy riders within
+// route_proximity_meters immediately, idle riders via the expanding-radius
+// broadcast (see broadcastToMarketplace).
 func (s *OrderService) broadcastNewOrder(order *domain.Order) {
-	eligible, _, _ := s.routeCandidates(order)
-	s.sendNewOrder(order, eligible)
+	idleRiders, busyEligible, _, _ := s.routeCandidates(order)
+	s.broadcastToMarketplace(order, idleRiders, busyEligible)
 }
 
 // sendNewOrder pushes NEW_ORDER to exactly the given riders (already

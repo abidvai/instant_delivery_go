@@ -100,10 +100,21 @@ type RouteStop struct {
 // for one rider, whether they have an active route and the geodesic distance
 // from that route to a candidate order's pickup/drop point.
 type RouteDistanceRow struct {
-	UserID              string  `gorm:"column:user_id"`
-	CurrentLat          float64 `gorm:"column:current_lat"`
-	CurrentLng          float64 `gorm:"column:current_lng"`
-	HasActiveRoute      bool    `gorm:"column:has_active_route"`
+	UserID         string  `gorm:"column:user_id"`
+	CurrentLat     float64 `gorm:"column:current_lat"`
+	CurrentLng     float64 `gorm:"column:current_lng"`
+	HasActiveRoute bool    `gorm:"column:has_active_route"`
+	// HasLocationFix is false until the rider's app sends its first
+	// UPDATE_LOCATION ws ping. PickupDistanceMeters is meaningless (not just
+	// "far away") when this is false — check this flag, don't trust a
+	// COALESCE(...,0) "0m away" as if it were a real position.
+	HasLocationFix bool `gorm:"column:has_location_fix"`
+	// DropToDropMeters/PickupToRouteMeters apply to busy riders (route_proximity_meters rule).
 	DropToDropMeters    float64 `gorm:"column:drop_to_drop_meters"`
 	PickupToRouteMeters float64 `gorm:"column:pickup_to_route_meters"`
+	// PickupDistanceMeters applies to idle riders — straight-line distance from
+	// their current position to the candidate order's pickup, used for the
+	// expanding-radius idle-rider broadcast (no "route" to compare against
+	// since they have no active order).
+	PickupDistanceMeters float64 `gorm:"column:pickup_distance_meters"`
 }

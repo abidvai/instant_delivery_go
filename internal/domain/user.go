@@ -43,9 +43,12 @@ type Address struct {
 	City        string    `gorm:"type:varchar" json:"city"`
 	Latitude    float64   `gorm:"not null" json:"latitude"`
 	Longitude   float64   `gorm:"not null" json:"longitude"`
-	// Location stores PostGIS geometry POINT (SRID 4326). It will be populated
-	// from Latitude/Longitude when addresses are saved.
-	Location    string    `gorm:"type:geometry(POINT,4326)" json:"location"`
+	// Location stores PostGIS geometry POINT (SRID 4326), populated from
+	// Latitude/Longitude via a raw SQL UPDATE after the row is created (see
+	// UserRepository.ReplaceAddresses). `->` (read-only) + pointer: GORM must
+	// never write this via a normal Create/Save with the Go zero value — an
+	// empty string isn't valid geometry and Postgres rejects the insert.
+	Location    *string   `gorm:"->;type:geometry(POINT,4326)" json:"location,omitempty"`
 	IsDefault   bool      `gorm:"default:false" json:"is_default"`
 	CreatedAt   time.Time `gorm:"autoCreateTime" json:"created_at"`
 

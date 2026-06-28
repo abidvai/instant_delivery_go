@@ -132,8 +132,6 @@ func (s *RiderService) UpdateRiderProfile(userID string, req *domain.UpdateRider
 		} else {
 			rider.Status = "offline"
 		}
-		// Sync with WebSocket hub
-		s.hub.SetRiderOnlineStatus(userID, *req.IsOnline)
 	}
 
 	// 2. Update vehicle details

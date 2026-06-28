@@ -14,9 +14,11 @@ import (
 	"instant_delivery_go/internal/repository"
 	ws "instant_delivery_go/internal/websocket"
 	"instant_delivery_go/pkg/otp"
+	sharedredis "instant_delivery_go/pkg/redis"
 	"instant_delivery_go/pkg/sms"
 
 	"github.com/google/uuid"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 // offerTimeoutDuration is how long a batch-matched rider has to claim or
@@ -36,9 +38,6 @@ type OrderService struct {
 	routeRepo  repository.RouteRepo  // interface
 	hub        *ws.Hub
 
-	offerMu      sync.Mutex
-	offeredRider map[string]string // orderID -> riderUserID currently holding the directed batch offer
-
 	batchMu          sync.Mutex
 	pendingBatch     []*batchedOrder
 	batchTimerActive bool
@@ -55,12 +54,11 @@ type batchedOrder struct {
 
 func NewOrderService(orderRepo repository.OrderRepo, userRepo repository.UserRepo, configRepo repository.ConfigRepo, routeRepo repository.RouteRepo, hub *ws.Hub) *OrderService {
 	return &OrderService{
-		orderRepo:    orderRepo,
-		userRepo:     userRepo,
-		configRepo:   configRepo,
-		routeRepo:    routeRepo,
-		hub:          hub,
-		offeredRider: make(map[string]string),
+		orderRepo:  orderRepo,
+		userRepo:   userRepo,
+		configRepo: configRepo,
+		routeRepo:  routeRepo,
+		hub:        hub,
 	}
 }
 
@@ -151,9 +149,13 @@ func (s *OrderService) ClaimOrder(riderUserID string, orderID string) error {
 	}
 
 	// Claimed — any outstanding directed batch offer for this order is moot now.
-	s.offerMu.Lock()
-	delete(s.offeredRider, orderID)
-	s.offerMu.Unlock()
+	// Unconditional delete (not gated by who held it): the order might have
+	// been claimed by someone other than whoever it was directly offered to
+	// (e.g. grabbed via marketplace broadcast a moment before the offer
+	// technically expired) — either way, no offer should linger on it.
+	if err := sharedredis.Client.Del(context.Background(), offerKeyPrefix+orderID).Err(); err != nil {
+		fmt.Printf("[WARN] ClaimOrder: failed to clear offer key for %s: %v\n", orderID, err)
+	}
 
 	orderUUID, _ := uuid.Parse(orderID)
 	_ = s.orderRepo.AppendOrderEvent(&domain.OrderEvent{
@@ -759,13 +761,41 @@ type orderOfferPayload struct {
 	ExpiresInSeconds int     `json:"expires_in_seconds"`
 }
 
+// offerKeyPrefix namespaces directed-offer keys in Redis — shared state
+// instead of an in-process map so offer state survives a restart and stays
+// consistent across multiple API instances (whichever instance receives the
+// claim/reject/timeout for a given order sees the same answer).
+const offerKeyPrefix = "order_offer:"
+
+// clearOfferScript atomically deletes the offer key only if it still holds
+// riderUserID — needed because reject (rider-initiated) and the timeout
+// goroutine (time-initiated) can race to settle the same offer, possibly on
+// different API instances.
+var clearOfferScript = goredis.NewScript(`
+	if redis.call("GET", KEYS[1]) == ARGV[1] then
+		return redis.call("DEL", KEYS[1])
+	end
+	return 0
+`)
+
+// clearOfferIfHeldBy removes the offer record for orderID if and only if
+// riderUserID is the one currently holding it, reporting whether it did so.
+func clearOfferIfHeldBy(orderID, riderUserID string) bool {
+	res, err := clearOfferScript.Run(context.Background(), sharedredis.Client, []string{offerKeyPrefix + orderID}, riderUserID).Int()
+	if err != nil && err != goredis.Nil {
+		fmt.Printf("[WARN] clearOfferIfHeldBy: Redis error: %v\n", err)
+		return false
+	}
+	return res == 1
+}
+
 // offerOrderToRider sends a directed ORDER_OFFER to a single rider (instead
 // of broadcasting) and schedules a fallback to the open marketplace if they
 // neither claim nor reject it within offerTimeoutDuration.
 func (s *OrderService) offerOrderToRider(order *domain.Order, riderUserID string) {
-	s.offerMu.Lock()
-	s.offeredRider[order.ID.String()] = riderUserID
-	s.offerMu.Unlock()
+	if err := sharedredis.Client.Set(context.Background(), offerKeyPrefix+order.ID.String(), riderUserID, offerTimeoutDuration).Err(); err != nil {
+		fmt.Printf("[WARN] offerOrderToRider: Redis error: %v\n", err)
+	}
 
 	payload, _ := json.Marshal(orderOfferPayload{
 		OrderID:          order.ID.String(),
@@ -790,7 +820,7 @@ func (s *OrderService) offerOrderToRider(order *domain.Order, riderUserID string
 // RejectOrderOffer lets the offered rider decline early so the order reaches
 // the open marketplace immediately instead of waiting out the full timeout.
 func (s *OrderService) RejectOrderOffer(riderUserID string, orderID string) error {
-	if !s.clearOfferIfHeldBy(orderID, riderUserID) {
+	if !clearOfferIfHeldBy(orderID, riderUserID) {
 		return errors.New("this order is not currently offered to you")
 	}
 
@@ -807,7 +837,7 @@ func (s *OrderService) RejectOrderOffer(riderUserID string, orderID string) erro
 // settleExpiredOffer falls back to the open marketplace if the offered rider
 // neither claimed nor explicitly rejected the order within the timeout.
 func (s *OrderService) settleExpiredOffer(order *domain.Order, riderUserID string) {
-	if !s.clearOfferIfHeldBy(order.ID.String(), riderUserID) {
+	if !clearOfferIfHeldBy(order.ID.String(), riderUserID) {
 		return // already claimed, rejected, or superseded
 	}
 
@@ -816,19 +846,6 @@ func (s *OrderService) settleExpiredOffer(order *domain.Order, riderUserID strin
 		return
 	}
 	s.broadcastNewOrder(fresh)
-}
-
-// clearOfferIfHeldBy removes the offer record for orderID if and only if
-// riderUserID is the one currently holding it, reporting whether it did so.
-func (s *OrderService) clearOfferIfHeldBy(orderID string, riderUserID string) bool {
-	s.offerMu.Lock()
-	defer s.offerMu.Unlock()
-	current, stillOffered := s.offeredRider[orderID]
-	if !stillOffered || current != riderUserID {
-		return false
-	}
-	delete(s.offeredRider, orderID)
-	return true
 }
 
 // broadcastNewOrder routes order to the open marketplace: busy riders within

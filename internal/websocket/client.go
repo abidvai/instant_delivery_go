@@ -8,7 +8,6 @@ import (
 	"nhooyr.io/websocket"
 
 	"instant_delivery_go/config"
-	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
 )
 
@@ -19,29 +18,20 @@ const (
 
 // Client represents a single connected user (customer, shop_owner, or rider).
 type Client struct {
-	userID   string
-	role     string // "customer" or "rider"
-	conn     *websocket.Conn
-	hub      *Hub
-	send     chan []byte // outbound messages
-	isOnline bool        // is the rider currently online?
+	userID string
+	role   string // "customer" or "rider"
+	conn   *websocket.Conn
+	hub    *Hub
+	send   chan []byte // outbound messages
 }
 
 func NewClient(userID string, role string, conn *websocket.Conn, hub *Hub) *Client {
-	isOnline := false
-	if role == "rider" {
-		var r domain.Rider
-		if err := config.DB.Where("user_id = ?", userID).First(&r).Error; err == nil {
-			isOnline = r.IsOnline
-		}
-	}
 	return &Client{
-		userID:   userID,
-		role:     role,
-		conn:     conn,
-		hub:      hub,
-		send:     make(chan []byte, sendBufSize),
-		isOnline: isOnline,
+		userID: userID,
+		role:   role,
+		conn:   conn,
+		hub:    hub,
+		send:   make(chan []byte, sendBufSize),
 	}
 }
 

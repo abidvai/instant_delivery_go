@@ -14,7 +14,7 @@ A production-ready instant delivery platform backend built with **Go**, featurin
 | Web Framework     | Gin                             |
 | ORM               | GORM                            |
 | Database          | PostgreSQL (pgx/v5)             |
-| Cache / OTP Store | Redis                           |
+| Cache / OTP / Cross-instance coordination | Redis (OTP storage, WS Pub/Sub fan-out, directed-offer state) |
 | Auth              | JWT (golang-jwt/v5)             |
 | Real-time         | WebSocket (nhooyr.io/websocket) |
 | SMS (OTP)         | Twilio                          |
@@ -191,9 +191,9 @@ drop distance) is offered the order **directly**:
 - **Decline early** = `POST /api/orders/:order_id/reject` — falls back to the open marketplace immediately instead of waiting out the timeout.
 - If they do neither within 20s, it falls back to the marketplace automatically.
 
-There's no retry chain across multiple busy candidates on reject/timeout, and offer state is held
-in-process (`OrderService.offeredRider`, not persisted), so it doesn't survive an app restart or work
-across multiple API instances (see [WebSocket TODO](#-websocket--whats-left-to-do)).
+There's no retry chain across multiple busy candidates on reject/timeout yet. Offer state itself lives
+in Redis (`order_offer:<orderID>`, not an in-process map), so it survives restarts and stays
+consistent across multiple API instances — see [WebSocket TODO](#-websocket--whats-left-to-do).
 
 **2. Idle-rider batch assignment (Hungarian algorithm).** If no busy rider fits, the order is queued
 for `orderBatchWindow` (3s, `OrderService.enqueueForBatch`) instead of being matched the instant it
@@ -621,8 +621,8 @@ The order flow over WS works end-to-end, but the following are still open:
 - [x] **Geo-filtered `NEW_ORDER` broadcast** — done for both busy riders (`route_proximity_meters`) and idle riders (expanding-radius broadcast, capped at 6km). See [batching](#-multi-order-claiming--batching).
 - [x] **Order cancellation over WS** — done. Customer cancel → `ORDER_CANCELLED` broadcast to riders; rider drop → `ORDER_DROPPED_BY_RIDER` to the customer.
 - [ ] **Batch-offer retry chain** — `dispatchNewOrder` only tries the single best busy-rider candidate before falling back to the open broadcast; it doesn't walk to the 2nd/3rd-best candidate on reject/timeout.
-- [ ] **Offer state durability** — `OrderService.offeredRider` (who currently holds a directed `ORDER_OFFER`) is in-process memory, not persisted — lost on restart, and won't work across multiple API instances.
-- [ ] **Horizontal scaling** — `Hub` keeps clients in an in-process `map[string]*Client`. Fine for a single instance; needs a shared layer (Redis pub/sub or similar) before running more than one API instance behind a load balancer. Note: candidate *selection* for dispatch (`GetOnlineRouteDistances`) already queries Postgres directly by `riders.is_online` rather than the Hub, so it's instance-count-agnostic — it's specifically *delivering* the WS message to whichever instance holds that rider's live connection that still needs this.
+- [x] **Offer state durability** — done. Directed-offer state (who currently holds an `ORDER_OFFER`) moved from an in-process map to Redis (`order_offer:<orderID>`, TTL = `offerTimeoutDuration`), so it survives a restart and is consistent across instances. The reject-vs-timeout race is resolved with an atomic Lua check-then-delete script.
+- [x] **Horizontal scaling** — done. `Hub` now fans every `SendToUser`/`BroadcastToRiders`/`BroadcastToAll` out through a shared Redis Pub/Sub channel (`ws:fanout`); every API instance subscribes and delivers locally only to clients it actually holds the connection for. Verified live with two server processes on different ports sharing one Postgres + Redis: an order created against instance A correctly reached a rider whose WS was connected to instance B. Candidate *selection* for dispatch (`GetOnlineRouteDistances`) already queried Postgres directly by `riders.is_online`, so combined with this, dispatch is now fully instance-count-agnostic end to end.
 
 ---
 

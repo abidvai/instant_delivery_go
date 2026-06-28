@@ -70,3 +70,14 @@ func (r *RiderRepository) UpdateLocation(userID string, lat, lng float64) error 
 		lng, lat, userID,
 	).Error
 }
+
+// SetOffline marks a rider offline — called when their WS connection drops
+// (cleanly or otherwise), so a crashed app / lost signal doesn't leave
+// is_online=true in Postgres pointing at a rider who can't actually receive
+// anything. Does not require an active Rider row — a no-op if none exists.
+func (r *RiderRepository) SetOffline(userID string) error {
+	return r.db.Model(&domain.Rider{}).Where("user_id = ?", userID).Updates(map[string]interface{}{
+		"is_online": false,
+		"status":    "offline",
+	}).Error
+}

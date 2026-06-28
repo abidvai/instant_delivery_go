@@ -36,6 +36,8 @@ type RiderRepo interface {
 	HasActiveOrders(riderID uuid.UUID) (bool, error)
 	// UpdateLocation updates the rider's current_lat/lng/current_location/last_active_at.
 	UpdateLocation(userID string, lat, lng float64) error
+	// SetOffline marks a rider offline — called when their WS connection drops.
+	SetOffline(userID string) error
 }
 
 // OrderRepo defines all DB operations for orders, claims, and events.

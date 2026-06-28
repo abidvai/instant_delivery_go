@@ -614,7 +614,7 @@ Example push:
 
 The order flow over WS works end-to-end, but the following are still open:
 
-- [ ] **Sync `is_online` on disconnect** — `Client` is removed from the `Hub` on disconnect (`Unregister`), but the rider's `is_online` flag in Postgres is only flipped via an explicit `PUT /api/rider/profile`. A crashed app / dropped connection leaves the DB saying the rider is online when they're not reachable.
+- [x] **Sync `is_online` on disconnect** — done. `Hub.Unregister` now marks the rider offline in Postgres (`RiderRepo.SetOffline`) whenever their last connection drops, cleanly or otherwise (crash, lost signal). Reconnecting does *not* automatically flip them back online — `is_online` is still an explicit rider action (`PUT /api/rider/profile`), separate from "do I have a live socket."
 - [ ] **Browser ticket auth** — `/api/ws-ticket` is referenced in the docs/snippets above but does not exist yet. Needed before any browser (non-Flutter) client can connect, since browsers can't set custom headers on the WS handshake.
 - [ ] **Lock down origin checking** — `ServeWS` currently accepts the upgrade with `InsecureSkipVerify: true` (see `internal/websocket/handler.go`). Needs `OriginPatterns` set to the real frontend origin(s) before going to production.
 - [ ] **Heartbeat / dead-connection cleanup** — no ping/pong or idle timeout; a half-open TCP connection (phone sleep, lost signal) stays registered in the `Hub` until the next failed write.

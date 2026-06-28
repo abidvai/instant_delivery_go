@@ -2,7 +2,11 @@ package websocket
 
 import (
 	"encoding/json"
+	"fmt"
 	"sync"
+
+	"instant_delivery_go/config"
+	"instant_delivery_go/internal/repository"
 )
 
 // Message is the standard envelope sent over every WebSocket connection.
@@ -31,11 +35,23 @@ func (h *Hub) Register(client *Client) {
 	h.clients[client.userID] = client
 }
 
-// Unregister removes a rider client from the hub.
+// Unregister removes a client from the hub. If it's a rider's last
+// connection going away, also marks them offline in Postgres — otherwise a
+// crashed app / lost signal leaves is_online=true pointing at a rider who
+// can't actually receive anything (they'd still be dispatched new orders).
+// ReadPump and WritePump both call this in their own defer when a
+// connection dies, so existed guards against double-firing the DB write.
 func (h *Hub) Unregister(client *Client) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	_, existed := h.clients[client.userID]
 	delete(h.clients, client.userID)
+	h.mu.Unlock()
+
+	if existed && client.role == "rider" {
+		if err := repository.NewRiderRepository(config.DB).SetOffline(client.userID); err != nil {
+			fmt.Printf("[WARN] Hub.Unregister: SetOffline error for rider %s: %v\n", client.userID, err)
+		}
+	}
 }
 
 // BroadcastToAll sends a message to every connected client (customer, rider, etc.).

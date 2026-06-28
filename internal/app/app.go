@@ -148,8 +148,11 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 
 	// ── WebSocket ──────────────────────────────────────────────────────────────
 	// Riders and Customers connect here for real-time notifications/tracking
-	// GET /ws/connect?token=<jwt>
+	// GET /ws/connect?token=<jwt> (or ?ticket=<ticket> for browser clients)
 	router.GET("/ws/connect", ws.ServeWS(a.hub))
+	// Browser clients call this first (with a normal Authorization header,
+	// which a REST call can send) to get a ticket for the WS handshake above.
+	router.GET("/api/ws-ticket", middleware.AuthMiddleware(), ws.IssueTicketHandler)
 }
 
 // StartWorkers launches all background goroutines.

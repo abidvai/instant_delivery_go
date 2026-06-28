@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"instant_delivery_go/pkg/jwt"
+	"instant_delivery_go/pkg/wsticket"
 
 	"github.com/gin-gonic/gin"
 	"nhooyr.io/websocket"
@@ -12,75 +13,95 @@ import (
 
 // ServeWS upgrades an HTTP request to a WebSocket connection.
 //
-// Authentication reads the JWT from the standard Authorization header:
+// Authentication has three paths, tried in this order:
 //
-//	Authorization: Bearer <access_token>
-//
-// Flutter (dart:io) supports custom headers on WebSocket connections,
-// so we use the header approach instead of query params.
-// Query params appear in server logs and proxy logs — a security risk.
+//  1. ?ticket=<ticket> — short-lived, single-use, issued by GET /api/ws-ticket.
+//     This is the browser-safe path: browsers can't set custom headers on a
+//     WS handshake, so a real JWT can never go in this URL — only an opaque,
+//     30-second, one-time ticket that's useless to anyone who sees it in a
+//     server/proxy log after the fact. Works in every mode, not just dev.
+//  2. Authorization: Bearer <access_token> header — what Flutter (dart:io)
+//     uses, since it *can* set custom headers on the WS handshake.
+//  3. ?token=<access_token> — dev-only fallback (disabled when
+//     GIN_MODE=release) purely so Postman, which can't send custom headers
+//     on the handshake either, can connect for local testing. Unlike the
+//     ticket path, this puts the real JWT in the URL — that's exactly why
+//     it's dev-only.
 //
 // Flutter usage:
 //
 //	final socket = await WebSocket.connect(
-//	  'ws://host/ws/rider',
+//	  'ws://host/ws/connect',
 //	  headers: {'Authorization': 'Bearer $accessToken'},
 //	);
 //
+// Browser usage:
+//
+//	const { ticket } = await (await fetch('/api/ws-ticket', {
+//	  headers: { Authorization: `Bearer ${accessToken}` },
+//	})).json();
+//	const ws = new WebSocket(`wss://host/ws/connect?ticket=${ticket}`);
+//
 // Dev/test usage (Postman — non-release mode only):
 //
-//	ws://localhost:8080/ws/rider?token=<access_token>
+//	ws://localhost:8080/ws/connect?token=<access_token>
 //
-// GET /ws/rider
+// GET /ws/connect
 func ServeWS(hub *Hub) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// 1. Read token from Authorization header
-		authHeader := c.GetHeader("Authorization")
+		var userID, role string
 
-		// Dev-only fallback: accept ?token= query param when not in release mode.
-		// Postman WebSocket client cannot send custom headers during the upgrade
-		// handshake, so this allows easy local testing.
-		// ⚠️  Automatically disabled in production (GIN_MODE=release).
-		if authHeader == "" && gin.Mode() != gin.ReleaseMode {
-			if t := c.Query("token"); t != "" {
-				authHeader = "Bearer " + t
+		// 1. Ticket path (browser-safe, works in every mode).
+		if ticket := c.Query("ticket"); ticket != "" {
+			uid, r, ok := wsticket.Consume(ticket)
+			if !ok {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired ticket"})
+				return
 			}
+			userID, role = uid, r
+		} else {
+			// 2. Authorization header (Flutter), or 3. dev-only ?token= fallback.
+			authHeader := c.GetHeader("Authorization")
+
+			// ⚠️  Automatically disabled in production (GIN_MODE=release) — this
+			// path puts the real JWT in the URL, unlike the ticket path above.
+			if authHeader == "" && gin.Mode() != gin.ReleaseMode {
+				if t := c.Query("token"); t != "" {
+					authHeader = "Bearer " + t
+				}
+			}
+
+			if authHeader == "" {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "Authorization header is missing"})
+				return
+			}
+
+			parts := strings.SplitN(authHeader, " ", 2)
+			if len(parts) != 2 || !strings.EqualFold(parts[0], "bearer") {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid Authorization header format, expected: Bearer <token>"})
+				return
+			}
+			tokenStr := parts[1]
+
+			claims, err := jwt.VerifyToken(tokenStr)
+			if err != nil {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired token"})
+				return
+			}
+			if tokenType, ok := claims["type"].(string); !ok || tokenType != "access" {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "access token required"})
+				return
+			}
+			uid, ok := claims["user_id"].(string)
+			if !ok || uid == "" {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid token claims"})
+				return
+			}
+			userID = uid
+			role, _ = claims["role"].(string)
 		}
 
-		if authHeader == "" {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Authorization header is missing"})
-			return
-		}
-
-		parts := strings.SplitN(authHeader, " ", 2)
-		if len(parts) != 2 || !strings.EqualFold(parts[0], "bearer") {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid Authorization header format, expected: Bearer <token>"})
-			return
-		}
-		tokenStr := parts[1]
-
-		// 2. Validate JWT
-		claims, err := jwt.VerifyToken(tokenStr)
-		if err != nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired token"})
-			return
-		}
-
-		// 3. Must be an access token
-		if tokenType, ok := claims["type"].(string); !ok || tokenType != "access" {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "access token required"})
-			return
-		}
-
-		// 4. Extract user identity
-		userID, ok := claims["user_id"].(string)
-		if !ok || userID == "" {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid token claims"})
-			return
-		}
-
-		// 5. Check role (allow riders, customers, and shop owners)
-		role, _ := claims["role"].(string)
+		// Check role (allow riders, customers, and shop owners)
 		if role != "rider" && role != "customer" && role != "shop_owner" {
 			c.JSON(http.StatusForbidden, gin.H{"error": "unsupported role for real-time connection"})
 			return

@@ -146,7 +146,8 @@ since refresh is blocked the moment they try to renew.
 
 | Protocol | Endpoint      | Description                                                          |
 | -------- | ------------- | ---------------------------------------------------------------------|
-| WS       | `/ws/connect` | Real-time feed for riders, customers & shop owners (auth via header) |
+| WS       | `/ws/connect` | Real-time feed for riders, customers & shop owners (auth via header, `?ticket=`, or dev-only `?token=`) |
+| GET      | `/api/ws-ticket` | Issues a short-lived, single-use ticket for the `?ticket=` browser auth path above |
 
 ---
 
@@ -564,10 +565,14 @@ websocat "ws://localhost:8080/ws/connect?token=<ACCESS_TOKEN>"
 ```
 
 ```javascript
-// Browser — ticket-based approach since browsers cannot send custom
-// headers during the WS handshake. NOT YET IMPLEMENTED — see TODO below.
-// 1. GET /api/ws-ticket  → { ticket: "short-lived-token" }
-// 2. ws://host/ws/connect?ticket=<ticket>  (ticket expires in 30s)
+// Browser — ticket-based approach since browsers cannot send custom headers
+// during the WS handshake. A real JWT never goes in the URL — only an
+// opaque, 30-second, single-use ticket (pkg/wsticket). Step 1 is a normal
+// REST call (browsers can set headers there); step 2 is the WS handshake.
+const { data } = await (await fetch('/api/ws-ticket', {
+  headers: { Authorization: `Bearer ${accessToken}` },
+})).json();
+const ws = new WebSocket(`wss://host/ws/connect?ticket=${data.ticket}`);
 ```
 
 Every message uses the same envelope: `{ "type": "...", "payload": { ... } }`.
@@ -615,7 +620,7 @@ Example push:
 The order flow over WS works end-to-end, but the following are still open:
 
 - [x] **Sync `is_online` on disconnect** — done. `Hub.Unregister` now marks the rider offline in Postgres (`RiderRepo.SetOffline`) whenever their last connection drops, cleanly or otherwise (crash, lost signal). Reconnecting does *not* automatically flip them back online — `is_online` is still an explicit rider action (`PUT /api/rider/profile`), separate from "do I have a live socket."
-- [ ] **Browser ticket auth** — `/api/ws-ticket` is referenced in the docs/snippets above but does not exist yet. Needed before any browser (non-Flutter) client can connect, since browsers can't set custom headers on the WS handshake.
+- [x] **Browser ticket auth** — done. `GET /api/ws-ticket` (`pkg/wsticket`) issues a Redis-backed, 30s, single-use ticket; `ws/connect?ticket=...` consumes it atomically (`GETDEL`). Verified live: connects with no `Authorization` header at all, and a second connect with the same ticket correctly fails (already consumed).
 - [ ] **Lock down origin checking** — `ServeWS` currently accepts the upgrade with `InsecureSkipVerify: true` (see `internal/websocket/handler.go`). Needs `OriginPatterns` set to the real frontend origin(s) before going to production.
 - [ ] **Heartbeat / dead-connection cleanup** — no ping/pong or idle timeout; a half-open TCP connection (phone sleep, lost signal) stays registered in the `Hub` until the next failed write.
 - [x] **Geo-filtered `NEW_ORDER` broadcast** — done for both busy riders (`route_proximity_meters`) and idle riders (expanding-radius broadcast, capped at 6km). See [batching](#-multi-order-claiming--batching).

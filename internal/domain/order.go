@@ -117,4 +117,8 @@ type RouteDistanceRow struct {
 	// expanding-radius idle-rider broadcast (no "route" to compare against
 	// since they have no active order).
 	PickupDistanceMeters float64 `gorm:"column:pickup_distance_meters"`
+	// BecameIdleAt is only meaningful when HasActiveRoute is false — used for
+	// the idle-time fairness bonus in batch assignment (see assignment.go /
+	// OrderService.flushBatch).
+	BecameIdleAt time.Time `gorm:"column:became_idle_at"`
 }

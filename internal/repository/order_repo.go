@@ -423,7 +423,8 @@ func (r *OrderRepository) GetOnlineRouteDistances(pickupLat, pickupLng, dropLat,
 					r.current_location,
 					ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography
 				), 0
-			) AS pickup_distance_meters
+			) AS pickup_distance_meters,
+			r.became_idle_at
 		FROM riders r
 		LEFT JOIN LATERAL (
 			SELECT o.drop_lat, o.drop_lng

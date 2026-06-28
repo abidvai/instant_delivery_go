@@ -181,30 +181,50 @@ Stop *order* is currently FIFO (claim order) — no route-optimization/reorderin
 ### How a new order is dispatched
 
 A freshly-created order isn't always blasted to every online rider. `OrderService.dispatchNewOrder`
-runs one `GetOnlineRouteDistances` query and classifies riders:
+runs one `GetOnlineRouteDistances` query and decides between two paths:
 
-1. **Idle riders** (no active order) — reached via an **expanding-radius broadcast**, not a flat
-   city-wide blast: `NEW_ORDER` goes out immediately to idle riders within 2km of the pickup. If the
-   order is still unclaimed after 15s (`idleRiderRadiusStep`), it additionally reaches the 2-4km ring,
-   then 4-6km after another 15s. Capped at 6km — beyond that a rider is no longer "instant" away in
-   city traffic, so it's left to the 15-minute order-expiry worker instead of force-matching someone
-   too far. Riders with no GPS fix yet (`current_location IS NULL`) are excluded from every tier — we
-   don't know where they are, so they can't be placed in any ring. Within a tier it's still first-claim-wins
-   (no ranking/fairness weighting yet — see [Planned Features](#-planned-features)).
-2. **Busy riders** whose current route the new order fits within `route_proximity_meters` — also eligible for broadcast, **and** the single best-fit one (smallest added drop distance) is additionally offered the order **directly** first:
-   - They receive a one-to-one `ORDER_OFFER` WS message (not a broadcast) with a 20s window (`offerTimeoutDuration`).
-   - **Accept** = call the normal `POST /api/orders/:order_id/claim`.
-   - **Decline early** = `POST /api/orders/:order_id/reject` — falls back to the open `NEW_ORDER` broadcast immediately instead of waiting out the timeout.
-   - If they do neither within 20s, it falls back to the broadcast automatically.
-3. **Everyone else** (out of range, given their current route) — never sees this order at all, not even in the broadcast feed.
+**1. Busy-rider direct offer (instant, unchanged by batching below).** If the new order fits within
+`route_proximity_meters` of some busy rider's current route, the single best-fit one (smallest added
+drop distance) is offered the order **directly**:
+- They receive a one-to-one `ORDER_OFFER` WS message (not a broadcast) with a 20s window (`offerTimeoutDuration`).
+- **Accept** = call the normal `POST /api/orders/:order_id/claim`.
+- **Decline early** = `POST /api/orders/:order_id/reject` — falls back to the open marketplace immediately instead of waiting out the timeout.
+- If they do neither within 20s, it falls back to the marketplace automatically.
 
-This is a greedy, one-shot match: try the single best busy-rider candidate for *this* order in
-isolation, then fall back to the marketplace. It does not look at other pending orders at the same
-time, so it isn't globally optimal the way a batched assignment (e.g. the Hungarian algorithm) would
-be — see [Planned Features](#-planned-features). There's also no retry chain across multiple busy
-candidates on reject/timeout yet, and offer state is held in-process (`OrderService.offeredRider`,
-not persisted), so it doesn't survive an app restart or work across multiple API instances (see
-[WebSocket TODO](#-websocket--whats-left-to-do)).
+There's no retry chain across multiple busy candidates on reject/timeout, and offer state is held
+in-process (`OrderService.offeredRider`, not persisted), so it doesn't survive an app restart or work
+across multiple API instances (see [WebSocket TODO](#-websocket--whats-left-to-do)).
+
+**2. Idle-rider batch assignment (Hungarian algorithm).** If no busy rider fits, the order is queued
+for `orderBatchWindow` (3s, `OrderService.enqueueForBatch`) instead of being matched the instant it
+arrives. When the window closes (`flushBatch`):
+- Every order queued in that window, and the union of idle riders within reach of any of them, are
+  assembled into a cost matrix (rows = orders, columns = riders).
+- Each cell is the rider's distance to that order's pickup, **minus an idle-time fairness bonus**
+  (50m discount per minute idle, capped at 1500m / 30 minutes — see `idleFairnessBonusMeters`) so a
+  rider who's been waiting longer is more likely to win close calls instead of it being pure
+  fastest-tap-wins regardless of wait time. `domain.Rider.BecameIdleAt` tracks this, reset whenever a
+  rider goes online or finishes their last active delivery.
+- `hungarianMinCost` (`internal/service/assignment.go`, O(n³) Kuhn-Munkres, unit-tested) solves the
+  assignment that minimizes *total* cost across the whole batch — this matters when orders arrive
+  close together: matching each one to its individually-nearest rider can be worse overall than a
+  pairing that looks suboptimal per-order. Concretely, with riders A/B and orders X/Y where A is
+  closest to both: greedy gives X to A (it arrived first) and strands Y on B; the batch solver instead
+  finds A→Y, B→X, which has a lower *combined* distance — same idea Uber/DoorDash-style dispatch uses
+  during high-demand batching.
+- Each order the solver actually matched gets the same directed `ORDER_OFFER` flow as the busy-rider
+  path above (accept via claim, decline via reject, 20s timeout). Orders the solver couldn't match
+  (more orders than nearby idle riders that window) fall back to the **expanding-radius broadcast**:
+  `NEW_ORDER` goes out immediately to idle riders within 2km of the pickup; if still unclaimed after
+  15s (`idleRiderRadiusStep`), it additionally reaches the 2-4km ring, then 4-6km after another 15s.
+  Capped at 6km — beyond that a rider is no longer "instant" away in city traffic, so it's left to the
+  15-minute order-expiry worker instead of force-matching someone too far. Riders with no GPS fix yet
+  are excluded from every tier — we don't know where they are, so they can't be placed in any ring.
+
+This is still not a perfect global optimizer — it only batches whatever lands in the same 3-second
+window, and a rider can only be assigned one order per batch even if `max_concurrent_orders` would
+allow more. Good enough to materially beat naive one-at-a-time greedy matching without adding a
+noticeable delay to "instant" delivery.
 
 ### Rider GPS history (dispute/audit trail)
 
@@ -630,8 +650,8 @@ Dependency injection is done centrally in `internal/app/app.go`.
 - [x] Order batching (system offers a good-fit order directly to a busy rider, with accept/reject)
 - [x] Rider GPS history for dispute/audit (admin-only, see [batching section](#-multi-order-claiming--batching))
 - [x] Distance filter for idle-rider matching — expanding-radius broadcast (2km → 4km → 6km, 15s steps), see [batching section](#-multi-order-claiming--batching)
-- [ ] Batch/optimal order-rider assignment (Hungarian algorithm or similar) — current matching is greedy/one-at-a-time, not globally optimal across multiple pending orders
-- [ ] Fairness/idle-time weighting within a radius tier — currently first-claim-wins among everyone in the same ring
+- [x] Batch/optimal order-rider assignment for idle riders (Hungarian algorithm, see [batching section](#-multi-order-claiming--batching))
+- [x] Idle-time fairness weighting, folded into the same assignment as a cost discount (capped at 30 minutes)
 - [ ] Surge pricing zones
 - [ ] Promo code system
 - [ ] bKash payment integration

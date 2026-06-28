@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
@@ -125,6 +126,9 @@ func (s *RiderService) UpdateRiderProfile(userID string, req *domain.UpdateRider
 		rider.IsOnline = *req.IsOnline
 		if *req.IsOnline {
 			rider.Status = "online"
+			// Starts (or restarts) the idle-time clock used for the batch
+			// assignment fairness bonus — see domain.Rider.BecameIdleAt.
+			rider.BecameIdleAt = time.Now().UTC()
 		} else {
 			rider.Status = "offline"
 		}

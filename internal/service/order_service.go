@@ -23,6 +23,12 @@ import (
 // reject a directly-offered order before it falls back to the open marketplace.
 const offerTimeoutDuration = 20 * time.Second
 
+// orderBatchWindow is how long freshly-OPEN orders (with no busy-rider
+// candidate) are queued before running the Hungarian assignment against
+// idle riders, instead of matching each order the instant it arrives — see
+// flushBatch.
+const orderBatchWindow = 3 * time.Second
+
 type OrderService struct {
 	orderRepo  repository.OrderRepo  // interface
 	userRepo   repository.UserRepo   // interface
@@ -32,6 +38,19 @@ type OrderService struct {
 
 	offerMu      sync.Mutex
 	offeredRider map[string]string // orderID -> riderUserID currently holding the directed batch offer
+
+	batchMu          sync.Mutex
+	pendingBatch     []*batchedOrder
+	batchTimerActive bool
+}
+
+// batchedOrder is one order waiting out orderBatchWindow, with the idle/busy
+// candidates already computed at enqueue time (re-querying at flush time
+// isn't worth it — GPS positions don't meaningfully change over ~3s).
+type batchedOrder struct {
+	order        *domain.Order
+	idleRiders   []idleRiderCandidate
+	busyEligible []string
 }
 
 func NewOrderService(orderRepo repository.OrderRepo, userRepo repository.UserRepo, configRepo repository.ConfigRepo, routeRepo repository.RouteRepo, hub *ws.Hub) *OrderService {
@@ -402,7 +421,6 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 	rider, err := s.orderRepo.GetRiderByUserID(riderUUID)
 	if err == nil && rider != nil {
 		rider.TotalDeliveries++
-		_ = s.orderRepo.UpdateRider(rider)
 
 		// Keep RouteStops in sync with the OTP-based delivery flow, and close out
 		// the rider's Route once they have no other active orders — otherwise it
@@ -411,12 +429,16 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 			fmt.Printf("[WARN] VerifyDeliveryOTP: MarkStopArrivedByOrder error: %v\n", err)
 		}
 		if remaining, cErr := s.orderRepo.GetActiveOrderCount(rider.ID); cErr == nil && remaining == 0 {
+			// Rider has nothing else to do — restart the idle-time clock used
+			// for the batch assignment fairness bonus (domain.Rider.BecameIdleAt).
+			rider.BecameIdleAt = time.Now().UTC()
 			if route, rErr := s.routeRepo.GetActiveRoute(rider.ID); rErr == nil && route != nil {
 				if err := s.routeRepo.CompleteRoute(route.ID); err != nil {
 					fmt.Printf("[WARN] VerifyDeliveryOTP: CompleteRoute error: %v\n", err)
 				}
 			}
 		}
+		_ = s.orderRepo.UpdateRider(rider)
 	}
 	_ = s.orderRepo.AppendOrderEvent(&domain.OrderEvent{
 		OrderID:   order.ID,
@@ -454,22 +476,27 @@ type orderClaimedPayload struct {
 
 // dispatchNewOrder is the entry point for routing a freshly-OPEN order to
 // riders. If a busy rider's existing route is a good fit (batching), the
-// order is offered to that one rider first with accept/reject; otherwise it
-// goes straight to the open marketplace broadcast.
+// order is offered to that one rider first with accept/reject — this is
+// already a single-best-fit decision, so it stays instant, no batch window.
+// Otherwise the order is queued for orderBatchWindow and matched against
+// idle riders via the Hungarian algorithm alongside whatever other orders
+// arrive in that same window — see enqueueForBatch/flushBatch.
 func (s *OrderService) dispatchNewOrder(order *domain.Order) {
 	idleRiders, busyEligible, bestBatch, hasBestBatch := s.routeCandidates(order)
 	if hasBestBatch {
 		s.offerOrderToRider(order, bestBatch)
 		return
 	}
-	s.broadcastToMarketplace(order, idleRiders, busyEligible)
+	s.enqueueForBatch(order, idleRiders, busyEligible)
 }
 
-// idleRiderCandidate is an idle (no active order) online rider and their
-// straight-line distance to a candidate order's pickup.
+// idleRiderCandidate is an idle (no active order) online rider, their
+// straight-line distance to a candidate order's pickup, and how long they've
+// been idle (for the batch-assignment fairness bonus).
 type idleRiderCandidate struct {
-	userID   string
-	distance float64
+	userID       string
+	distance     float64
+	becameIdleAt time.Time
 }
 
 // routeCandidates runs a single PostGIS query (OrderRepo.GetOnlineRouteDistances)
@@ -498,7 +525,11 @@ func (s *OrderService) routeCandidates(order *domain.Order) (idleRiders []idleRi
 	for _, row := range rows {
 		if !row.HasActiveRoute {
 			if row.HasLocationFix {
-				idleRiders = append(idleRiders, idleRiderCandidate{userID: row.UserID, distance: row.PickupDistanceMeters})
+				idleRiders = append(idleRiders, idleRiderCandidate{
+					userID:       row.UserID,
+					distance:     row.PickupDistanceMeters,
+					becameIdleAt: row.BecameIdleAt,
+				})
 			}
 			continue
 		}
@@ -514,6 +545,135 @@ func (s *OrderService) routeCandidates(order *domain.Order) (idleRiders []idleRi
 		}
 	}
 	return idleRiders, busyEligible, bestBatch, hasBestBatch
+}
+
+// enqueueForBatch queues an order (with its idle/busy candidates already
+// computed) for orderBatchWindow, starting the flush timer if this is the
+// first order to land in an otherwise-empty batch.
+func (s *OrderService) enqueueForBatch(order *domain.Order, idleRiders []idleRiderCandidate, busyEligible []string) {
+	s.batchMu.Lock()
+	s.pendingBatch = append(s.pendingBatch, &batchedOrder{order: order, idleRiders: idleRiders, busyEligible: busyEligible})
+	startTimer := !s.batchTimerActive
+	if startTimer {
+		s.batchTimerActive = true
+	}
+	s.batchMu.Unlock()
+
+	if startTimer {
+		go func() {
+			time.Sleep(orderBatchWindow)
+			s.flushBatch()
+		}()
+	}
+}
+
+// flushBatch runs once per orderBatchWindow tick. It takes every order
+// queued since the last flush and solves the assignment problem (Hungarian
+// algorithm) against the union of idle riders seen across all of them, so
+// e.g. two orders arriving 1s apart can be paired with the two riders that
+// minimize total distance *together*, instead of each grabbing whichever
+// rider looked best in isolation (see the README batching section for a
+// worked example of why that matters).
+//
+// Idle-time fairness: each rider's effective cost is discounted by how long
+// they've been idle (domain.Rider.BecameIdleAt), so a rider who's been
+// waiting longer is more likely to win close calls instead of it being pure
+// fastest-tap-wins regardless of wait time.
+//
+// Orders the algorithm can't pair with any idle rider (more orders than
+// riders, or every idle rider too far) fall back to the normal expanding-
+// radius marketplace broadcast, same as before this feature existed.
+func (s *OrderService) flushBatch() {
+	s.batchMu.Lock()
+	batch := s.pendingBatch
+	s.pendingBatch = nil
+	s.batchTimerActive = false
+	s.batchMu.Unlock()
+
+	if len(batch) == 0 {
+		return
+	}
+
+	// Orders can only reach this batch via dispatchNewOrder/DropOrder, before
+	// any offer/broadcast has gone out, so they should still be OPEN — but
+	// re-check cheaply rather than trust a few-second-old snapshot blindly.
+	orders := make([]*batchedOrder, 0, len(batch))
+	for _, b := range batch {
+		fresh, err := s.orderRepo.GetOrderByID(b.order.ID.String())
+		if err != nil || fresh == nil || fresh.Status != "OPEN" {
+			continue
+		}
+		orders = append(orders, b)
+	}
+	if len(orders) == 0 {
+		return
+	}
+
+	// Union of every distinct idle rider appearing in any order's candidate list.
+	riderIndex := make(map[string]int)
+	var riderIDs []string
+	var riderBecameIdleAt []time.Time
+	for _, b := range orders {
+		for _, c := range b.idleRiders {
+			if _, ok := riderIndex[c.userID]; !ok {
+				riderIndex[c.userID] = len(riderIDs)
+				riderIDs = append(riderIDs, c.userID)
+				riderBecameIdleAt = append(riderBecameIdleAt, c.becameIdleAt)
+			}
+		}
+	}
+
+	if len(riderIDs) == 0 {
+		for _, b := range orders {
+			s.broadcastToMarketplace(b.order, b.idleRiders, b.busyEligible)
+		}
+		return
+	}
+
+	const unreachable = 1e9 // matches the sentinel convention in assignment.go
+	now := time.Now()
+	cost := make([][]float64, len(orders))
+	for i, b := range orders {
+		row := make([]float64, len(riderIDs))
+		for j := range row {
+			row[j] = unreachable
+		}
+		for _, c := range b.idleRiders {
+			j := riderIndex[c.userID]
+			row[j] = c.distance - idleFairnessBonusMeters(now.Sub(riderBecameIdleAt[j]))
+		}
+		cost[i] = row
+	}
+
+	assignment := hungarianMinCost(cost)
+
+	for i, b := range orders {
+		riderIdx := assignment[i]
+		if riderIdx < 0 || cost[i][riderIdx] >= unreachable {
+			// No viable idle rider for this order in this batch.
+			s.broadcastToMarketplace(b.order, b.idleRiders, b.busyEligible)
+			continue
+		}
+		s.offerOrderToRider(b.order, riderIDs[riderIdx])
+	}
+}
+
+// idleFairnessBonusMeters converts how long a rider has been idle into a
+// "discount" on their effective distance for batch assignment, so the same
+// fastest-tap rider can't keep winning every order regardless of how long
+// others have been waiting. Capped so a long wait can't override a
+// genuinely huge distance gap (e.g. 50m/min, capped at 1500m ≈ 30 minutes).
+func idleFairnessBonusMeters(idleFor time.Duration) float64 {
+	const bonusPerMinute = 50.0
+	const maxBonus = 1500.0
+	bonus := idleFor.Minutes() * bonusPerMinute
+	if bonus > maxBonus {
+		return maxBonus
+	}
+	if bonus < 0 {
+		return 0
+	}
+	return bonus
 }
 
 // idleRiderRadiusTiers is the expanding search radius (meters) for idle

@@ -24,6 +24,13 @@ type Rider struct {
 	// geometry and Postgres rejects the insert. It's only ever set via the
 	// explicit gorm.Expr(ST_SetSRID(...)) raw update in the WS location handler.
 	CurrentLocation *string   `gorm:"->;type:geometry(POINT,4326)" json:"-"`
+	// BecameIdleAt is set whenever the rider goes online, or finishes their
+	// last active order, with no other active order — i.e. it tracks "since
+	// when has this rider had nothing to do." Used to rank idle riders by
+	// wait time in the batch-assignment fairness bonus (see
+	// OrderService.flushBatch), so the same rider can't keep winning every
+	// order just by being fastest to tap "accept."
+	BecameIdleAt    time.Time `json:"became_idle_at"`
 	Rating          float64   `gorm:"default:5.0" json:"rating"`
 	TotalDeliveries int       `gorm:"default:0" json:"total_deliveries"`
 	WalletBalance   float64   `gorm:"type:decimal(10,2);default:0" json:"wallet_balance"`

@@ -2,17 +2,42 @@ package service
 
 import (
 	"errors"
+	"fmt"
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
+
+	"github.com/google/uuid"
 )
 
 type UserService struct {
-	userRepo repository.UserRepo // interface
+	userRepo  repository.UserRepo  // interface
+	auditRepo repository.AuditLogRepo // interface
 }
 
-func NewUserService(userRepo repository.UserRepo) *UserService {
-	return &UserService{userRepo: userRepo}
+func NewUserService(userRepo repository.UserRepo, auditRepo repository.AuditLogRepo) *UserService {
+	return &UserService{userRepo: userRepo, auditRepo: auditRepo}
+}
+
+// logAdminAction records an admin action for the audit trail. Failures are
+// logged but never returned to the caller — a logging hiccup shouldn't
+// block an admin from actually doing their job.
+func (s *UserService) logAdminAction(adminID, action, targetType, targetID, before, after string) {
+	id, err := uuid.Parse(adminID)
+	if err != nil {
+		return
+	}
+	log := &domain.AdminAuditLog{
+		AdminID:     id,
+		Action:      action,
+		TargetType:  targetType,
+		TargetID:    targetID,
+		BeforeValue: before,
+		AfterValue:  after,
+	}
+	if err := s.auditRepo.Create(log); err != nil {
+		fmt.Printf("[WARN] logAdminAction: failed to write audit log (action=%s target=%s): %v\n", action, targetID, err)
+	}
 }
 
 func (s *UserService) GetProfile(userID string) (*domain.User, error) {
@@ -84,7 +109,7 @@ func (s *UserService) GetPendingRiders() ([]domain.User, error) {
 	return s.userRepo.GetPendingRiders()
 }
 
-func (s *UserService) ReviewDocument(docID string, req *domain.DocumentReviewRequest) (*domain.RiderDocument, error) {
+func (s *UserService) ReviewDocument(adminID string, docID string, req *domain.DocumentReviewRequest) (*domain.RiderDocument, error) {
 	doc, err := s.userRepo.GetRiderDocument(docID)
 	if err != nil {
 		return nil, err
@@ -92,14 +117,16 @@ func (s *UserService) ReviewDocument(docID string, req *domain.DocumentReviewReq
 	if doc == nil {
 		return nil, errors.New("document not found")
 	}
+	before := doc.Status
 	doc.Status = req.Status
 	if err = s.userRepo.UpdateRiderDocument(doc); err != nil {
 		return nil, err
 	}
+	s.logAdminAction(adminID, domain.AuditActionReviewDocument, "rider_document", docID, before, req.Status)
 	return doc, nil
 }
 
-func (s *UserService) VerifyRider(riderID string, req *domain.VerifyRiderRequest) (*domain.User, error) {
+func (s *UserService) VerifyRider(adminID string, riderID string, req *domain.VerifyRiderRequest) (*domain.User, error) {
 	user, err := s.userRepo.GetUserByID(riderID)
 	if err != nil {
 		return nil, err
@@ -110,10 +137,12 @@ func (s *UserService) VerifyRider(riderID string, req *domain.VerifyRiderRequest
 	if string(user.Role) != string(domain.RoleRider) {
 		return nil, errors.New("user is not a rider")
 	}
+	before := user.VerificationStatus
 	user.VerificationStatus = req.Status
 	if err = s.userRepo.UpdateUser(user); err != nil {
 		return nil, err
 	}
+	s.logAdminAction(adminID, domain.AuditActionVerifyRider, "user", riderID, before, req.Status)
 	return user, nil
 }
 
@@ -145,7 +174,7 @@ func (s *UserService) GetUserDetail(userID string) (*domain.User, error) {
 // (internal/service/auth_service.go) — an already-issued access token
 // remains valid until it naturally expires (≤24h), rather than adding a DB
 // lookup to every authenticated request just to catch this immediately.
-func (s *UserService) UpdateUserStatus(userID string, req *domain.UpdateUserStatusRequest) (*domain.User, error) {
+func (s *UserService) UpdateUserStatus(adminID string, userID string, req *domain.UpdateUserStatusRequest) (*domain.User, error) {
 	user, err := s.userRepo.GetUserByID(userID)
 	if err != nil {
 		return nil, err
@@ -153,9 +182,11 @@ func (s *UserService) UpdateUserStatus(userID string, req *domain.UpdateUserStat
 	if user == nil {
 		return nil, errors.New("user not found")
 	}
+	before := user.Status
 	user.Status = req.Status
 	if err := s.userRepo.UpdateUser(user); err != nil {
 		return nil, err
 	}
+	s.logAdminAction(adminID, domain.AuditActionUpdateUserStatus, "user", userID, before, req.Status)
 	return user, nil
 }

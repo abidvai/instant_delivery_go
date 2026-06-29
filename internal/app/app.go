@@ -30,6 +30,7 @@ type App struct {
 	configRepo    repository.ConfigRepo
 	routeRepo     repository.RouteRepo
 	analyticsRepo repository.AnalyticsRepo
+	auditRepo     repository.AuditLogRepo
 
 	// Services
 	authService  *service.AuthService
@@ -56,13 +57,14 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.configRepo = repository.NewConfigRepository(db)
 	a.routeRepo = repository.NewRouteRepository(db)
 	a.analyticsRepo = repository.NewAnalyticsRepository(db)
+	a.auditRepo = repository.NewAuditLogRepository(db)
 
 	// Seed default config values (no-op if already seeded)
 	_ = a.configRepo.SeedDefaults()
 
 	// 2. Services — receive interfaces, not concrete types
 	a.authService = service.NewAuthService(a.userRepo)
-	a.userService = service.NewUserService(a.userRepo)
+	a.userService = service.NewUserService(a.userRepo, a.auditRepo)
 	a.riderService = service.NewRiderService(a.riderRepo, a.userRepo, a.orderRepo, hub)
 	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, hub)
 
@@ -71,7 +73,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.userHandler = userhandler.NewUserHandler(a.userService)
 	a.riderHandler = riderhandler.NewRiderHandler(a.riderService, a.orderService)
 	a.orderHandler = orderhandler.NewOrderHandler(a.orderService)
-	a.adminHandler = adminhandler.NewAdminHandler(a.configRepo, a.analyticsRepo)
+	a.adminHandler = adminhandler.NewAdminHandler(a.configRepo, a.analyticsRepo, a.auditRepo)
 
 	return a
 }
@@ -115,6 +117,8 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		admin.GET("/analytics/overview", a.adminHandler.GetAnalyticsOverview)
 		admin.GET("/analytics/orders-timeseries", a.adminHandler.GetOrdersTimeSeries)
 		admin.GET("/analytics/top-riders", a.adminHandler.GetTopRiders)
+		// Audit trail
+		admin.GET("/audit-logs", a.adminHandler.GetAuditLogs)
 	}
 
 	// ── Rider (protected) ──────────────────────────────────────────────────────

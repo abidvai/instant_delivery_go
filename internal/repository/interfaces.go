@@ -104,6 +104,12 @@ type AnalyticsRepo interface {
 	GetTopRiders(limit int) ([]TopRider, error)
 }
 
+// AuditLogRepo defines storage for the admin action audit trail.
+type AuditLogRepo interface {
+	Create(log *domain.AdminAuditLog) error
+	GetLogs(adminID, action, targetType, targetID string, limit, offset int) ([]domain.AdminAuditLog, int64, error)
+}
+
 // RouteRepo defines DB operations for Route and RouteStop lifecycle.
 type RouteRepo interface {
 	// GetActiveRoute returns the rider's current ACTIVE route (nil if none).

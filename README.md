@@ -139,6 +139,7 @@ OPEN orders that sit unclaimed for 15 minutes are auto-expired by a background w
 | GET    | `/api/admin/analytics/overview`        | Current-state snapshot: user/rider counts, order counts by status, revenue totals |
 | GET    | `/api/admin/analytics/orders-timeseries` | Daily order/revenue breakdown — `?days=7` (default 7, max 90) |
 | GET    | `/api/admin/analytics/top-riders`      | Highest-volume riders by total deliveries — `?limit=10` (default 10, max 100) |
+| GET    | `/api/admin/audit-logs`                | Admin action audit trail (who did what, before/after values) — filter by `admin_id`, `action`, `target_type`, `target_id`; `?limit=&offset=` |
 
 Suspension is enforced at `Login` and `RefreshToken` — a suspended user can't sign in or renew their
 session. An already-issued **access** token stays valid until it naturally expires (≤24h); this avoids
@@ -660,7 +661,7 @@ Dependency injection is done centrally in `internal/app/app.go`.
 - [x] Distance filter for idle-rider matching — expanding-radius broadcast (2km → 4km → 6km, 15s steps), see [batching section](#-multi-order-claiming--batching)
 - [x] Batch/optimal order-rider assignment for idle riders (Hungarian algorithm, see [batching section](#-multi-order-claiming--batching))
 - [x] Idle-time fairness weighting, folded into the same assignment as a cost discount (capped at 30 minutes)
-- [x] Admin dashboard APIs — user management (list/filter/search, suspend/reactivate) and analytics (overview, daily order/revenue time series, top riders)
+- [x] Admin dashboard APIs — user management (list/filter/search, suspend/reactivate), analytics (overview, daily order/revenue time series, top riders), and an audit trail for admin actions (verify rider, review document, suspend/reactivate user, update config)
 - [ ] Surge pricing zones
 - [ ] Promo code system
 - [ ] bKash payment integration

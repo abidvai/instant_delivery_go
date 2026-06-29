@@ -54,3 +54,30 @@ type Address struct {
 
 	User *User `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
+
+// AdminAuditLog records who (which admin) did what, to what, and the
+// before/after values — accountability for admin actions like verifying a
+// rider, suspending a user, or changing a system config. Distinct from
+// OrderEvent (an order's own lifecycle) and the rider GPS trail (movement
+// history) — this is specifically about *admin* actions.
+type AdminAuditLog struct {
+	ID          uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	AdminID     uuid.UUID `gorm:"type:uuid;not null;index" json:"admin_id"`
+	Action      string    `gorm:"type:varchar;not null;index" json:"action"`
+	TargetType  string    `gorm:"type:varchar" json:"target_type"`
+	TargetID    string    `gorm:"type:varchar;index" json:"target_id"`
+	BeforeValue string    `gorm:"type:text" json:"before_value,omitempty"`
+	AfterValue  string    `gorm:"type:text" json:"after_value,omitempty"`
+	Note        string    `gorm:"type:text" json:"note,omitempty"`
+	CreatedAt   time.Time `gorm:"autoCreateTime;index" json:"created_at"`
+
+	Admin *User `gorm:"foreignKey:AdminID" json:"admin,omitempty"`
+}
+
+// Known AdminAuditLog.Action values.
+const (
+	AuditActionReviewDocument  = "review_document"
+	AuditActionVerifyRider     = "verify_rider"
+	AuditActionUpdateUserStatus = "update_user_status"
+	AuditActionUpdateConfig    = "update_config"
+)

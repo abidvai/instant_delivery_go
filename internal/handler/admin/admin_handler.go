@@ -9,15 +9,39 @@ import (
 	"instant_delivery_go/pkg/response"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 type AdminHandler struct {
 	configRepo    repository.ConfigRepo
 	analyticsRepo repository.AnalyticsRepo
+	auditRepo     repository.AuditLogRepo
 }
 
-func NewAdminHandler(configRepo repository.ConfigRepo, analyticsRepo repository.AnalyticsRepo) *AdminHandler {
-	return &AdminHandler{configRepo: configRepo, analyticsRepo: analyticsRepo}
+func NewAdminHandler(configRepo repository.ConfigRepo, analyticsRepo repository.AnalyticsRepo, auditRepo repository.AuditLogRepo) *AdminHandler {
+	return &AdminHandler{configRepo: configRepo, analyticsRepo: analyticsRepo, auditRepo: auditRepo}
+}
+
+// logAction records an admin action for the audit trail. Failures are
+// logged server-side but never block the actual admin action — see
+// AuditLogRepository.Create.
+func (h *AdminHandler) logAction(c *gin.Context, action, targetType, targetID, before, after string) {
+	adminIDStr, exists := c.Get("user_id")
+	if !exists {
+		return
+	}
+	adminID, err := uuid.Parse(adminIDStr.(string))
+	if err != nil {
+		return
+	}
+	_ = h.auditRepo.Create(&domain.AdminAuditLog{
+		AdminID:     adminID,
+		Action:      action,
+		TargetType:  targetType,
+		TargetID:    targetID,
+		BeforeValue: before,
+		AfterValue:  after,
+	})
 }
 
 // GetConfigs returns all system config key-value pairs.
@@ -80,10 +104,17 @@ func (h *AdminHandler) UpdateConfig(c *gin.Context) {
 		return
 	}
 
+	before, err := h.configRepo.GetConfig(key)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to read current config", err.Error())
+		return
+	}
+
 	if err := h.configRepo.SetConfig(key, req.Value); err != nil {
 		response.Error(c, http.StatusInternalServerError, "Failed to update config", err.Error())
 		return
 	}
+	h.logAction(c, domain.AuditActionUpdateConfig, "config", key, before, req.Value)
 
 	response.Success(c, http.StatusOK, "Config updated successfully", map[string]string{
 		"key":   key,
@@ -161,4 +192,46 @@ func (h *AdminHandler) GetTopRiders(c *gin.Context) {
 	}
 
 	response.Success(c, http.StatusOK, "Top riders fetched", rows)
+}
+
+// GetAuditLogs returns the admin action audit trail — paginated, filtered
+// by admin/action/target_type/target_id.
+// GET /api/admin/audit-logs?admin_id=&action=&target_type=&target_id=&limit=&offset=
+func (h *AdminHandler) GetAuditLogs(c *gin.Context) {
+	role, _ := c.Get("role")
+	if role.(string) != "admin" {
+		response.Error(c, http.StatusForbidden, "Only admins can view audit logs", nil)
+		return
+	}
+
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	offset, _ := strconv.Atoi(c.Query("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+
+	logs, total, err := h.auditRepo.GetLogs(
+		c.Query("admin_id"),
+		c.Query("action"),
+		c.Query("target_type"),
+		c.Query("target_id"),
+		limit, offset,
+	)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to fetch audit logs", err.Error())
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Audit logs fetched", gin.H{
+		"logs":   logs,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
 }

@@ -75,8 +75,9 @@ func (h *UserHandler) GetPendingRiders(c *gin.Context) {
 }
 
 func (h *UserHandler) ReviewDocument(c *gin.Context) {
-	role, exists := c.Get("role")
-	if !exists || role.(string) != string(domain.RoleAdmin) {
+	adminID, exists := c.Get("user_id")
+	role, roleExists := c.Get("role")
+	if !exists || !roleExists || role.(string) != string(domain.RoleAdmin) {
 		response.Error(c, http.StatusForbidden, "Only admin can perform this action", nil)
 		return
 	}
@@ -88,7 +89,7 @@ func (h *UserHandler) ReviewDocument(c *gin.Context) {
 		return
 	}
 
-	doc, err := h.userService.ReviewDocument(docID, &req)
+	doc, err := h.userService.ReviewDocument(adminID.(string), docID, &req)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if err.Error() == "document not found" {
@@ -102,8 +103,9 @@ func (h *UserHandler) ReviewDocument(c *gin.Context) {
 }
 
 func (h *UserHandler) VerifyRider(c *gin.Context) {
-	role, exists := c.Get("role")
-	if !exists || role.(string) != string(domain.RoleAdmin) {
+	adminID, exists := c.Get("user_id")
+	role, roleExists := c.Get("role")
+	if !exists || !roleExists || role.(string) != string(domain.RoleAdmin) {
 		response.Error(c, http.StatusForbidden, "Only admin can perform this action", nil)
 		return
 	}
@@ -115,7 +117,7 @@ func (h *UserHandler) VerifyRider(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userService.VerifyRider(riderID, &req)
+	user, err := h.userService.VerifyRider(adminID.(string), riderID, &req)
 	if err != nil {
 		status := http.StatusInternalServerError
 		switch err.Error() {
@@ -193,8 +195,9 @@ func (h *UserHandler) GetUserDetail(c *gin.Context) {
 // UpdateUserStatus — admin: suspend or reactivate a user (any role).
 // PUT /api/admin/users/:id/status
 func (h *UserHandler) UpdateUserStatus(c *gin.Context) {
-	role, exists := c.Get("role")
-	if !exists || role.(string) != string(domain.RoleAdmin) {
+	adminID, exists := c.Get("user_id")
+	role, roleExists := c.Get("role")
+	if !exists || !roleExists || role.(string) != string(domain.RoleAdmin) {
 		response.Error(c, http.StatusForbidden, "Only admin can perform this action", nil)
 		return
 	}
@@ -205,7 +208,7 @@ func (h *UserHandler) UpdateUserStatus(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userService.UpdateUserStatus(c.Param("id"), &req)
+	user, err := h.userService.UpdateUserStatus(adminID.(string), c.Param("id"), &req)
 	if err != nil {
 		status := http.StatusBadRequest
 		if err.Error() == "user not found" {

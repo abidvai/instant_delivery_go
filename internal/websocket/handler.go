@@ -2,6 +2,7 @@ package websocket
 
 import (
 	"net/http"
+	"os"
 	"strings"
 
 	"instant_delivery_go/pkg/jwt"
@@ -10,6 +11,31 @@ import (
 	"github.com/gin-gonic/gin"
 	"nhooyr.io/websocket"
 )
+
+// allowedOriginPatterns reads ALLOWED_ORIGINS (comma-separated, e.g.
+// "https://app.example.com,https://admin.example.com") and returns the
+// host[:port] patterns nhooyr.io/websocket.AcceptOptions.OriginPatterns
+// expects (scheme stripped — the library matches host only). Only
+// matters for browser clients, which always send an Origin header;
+// Flutter/Postman connections send none, and the library always allows
+// those through regardless of this list (nothing to compare against) —
+// see AcceptOptions docs: "the request host is always authorized."
+func allowedOriginPatterns() []string {
+	raw := os.Getenv("ALLOWED_ORIGINS")
+	if raw == "" {
+		return nil
+	}
+	var patterns []string
+	for _, o := range strings.Split(raw, ",") {
+		o = strings.TrimSpace(o)
+		o = strings.TrimPrefix(o, "https://")
+		o = strings.TrimPrefix(o, "http://")
+		if o != "" {
+			patterns = append(patterns, o)
+		}
+	}
+	return patterns
+}
 
 // ServeWS upgrades an HTTP request to a WebSocket connection.
 //
@@ -112,9 +138,11 @@ func ServeWS(hub *Hub) gin.HandlerFunc {
 			clientRole = "rider"
 		}
 
-		// 6. Upgrade HTTP → WebSocket
+		// 6. Upgrade HTTP → WebSocket — browser connections are only accepted
+		// from the request's own host or an origin listed in ALLOWED_ORIGINS;
+		// non-browser clients (no Origin header at all) are unaffected.
 		conn, err := websocket.Accept(c.Writer, c.Request, &websocket.AcceptOptions{
-			InsecureSkipVerify: true, // lock down OriginPatterns in production
+			OriginPatterns: allowedOriginPatterns(),
 		})
 		if err != nil {
 			return

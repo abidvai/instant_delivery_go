@@ -79,6 +79,7 @@ instant_delivery_go/
 | POST   | `/api/user/auth/verify-phone` | Submit OTP → activates account & returns JWT tokens        |
 | POST   | `/api/user/auth/login`        | Login & get JWT                                            |
 | POST   | `/api/user/auth/refresh`      | Refresh access token                                       |
+| POST   | `/api/user/auth/logout`       | Revoke a refresh token (blocklisted until it would've expired anyway) |
 
 ### 👤 User (Protected)
 
@@ -300,6 +301,14 @@ REDIS_PASSWORD=
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
 TWILIO_FROM=
+
+# Required — app refuses to start without this (see Security section)
+JWT_SECRET=
+
+# Optional — comma-separated browser origins allowed to open a WebSocket
+# connection. Leave empty if there's no browser frontend yet; doesn't
+# affect Flutter/Postman connections either way.
+ALLOWED_ORIGINS=
 ```
 
 Or set `DATABASE_URL` (recommended for Neon/pooler usage):
@@ -625,13 +634,28 @@ The order flow over WS works end-to-end, but the following are still open:
 
 - [x] **Sync `is_online` on disconnect** — done. `Hub.Unregister` now marks the rider offline in Postgres (`RiderRepo.SetOffline`) whenever their last connection drops, cleanly or otherwise (crash, lost signal). Reconnecting does *not* automatically flip them back online — `is_online` is still an explicit rider action (`PUT /api/rider/profile`), separate from "do I have a live socket."
 - [x] **Browser ticket auth** — done. `GET /api/ws-ticket` (`pkg/wsticket`) issues a Redis-backed, 30s, single-use ticket; `ws/connect?ticket=...` consumes it atomically (`GETDEL`). Verified live: connects with no `Authorization` header at all, and a second connect with the same ticket correctly fails (already consumed).
-- [ ] **Lock down origin checking** — `ServeWS` currently accepts the upgrade with `InsecureSkipVerify: true` (see `internal/websocket/handler.go`). Needs `OriginPatterns` set to the real frontend origin(s) before going to production.
+- [x] **Lock down origin checking** — done. `ServeWS` now sets `OriginPatterns` from `ALLOWED_ORIGINS` (comma-separated) instead of `InsecureSkipVerify: true`. Only affects browser clients (they always send an `Origin` header); Flutter/Postman connections send none and are unaffected either way.
 - [ ] **Heartbeat / dead-connection cleanup** — no ping/pong or idle timeout; a half-open TCP connection (phone sleep, lost signal) stays registered in the `Hub` until the next failed write.
 - [x] **Geo-filtered `NEW_ORDER` broadcast** — done for both busy riders (`route_proximity_meters`) and idle riders (expanding-radius broadcast, capped at 6km). See [batching](#-multi-order-claiming--batching).
 - [x] **Order cancellation over WS** — done. Customer cancel → `ORDER_CANCELLED` broadcast to riders; rider drop → `ORDER_DROPPED_BY_RIDER` to the customer.
 - [ ] **Batch-offer retry chain** — `dispatchNewOrder` only tries the single best busy-rider candidate before falling back to the open broadcast; it doesn't walk to the 2nd/3rd-best candidate on reject/timeout.
 - [x] **Offer state durability** — done. Directed-offer state (who currently holds an `ORDER_OFFER`) moved from an in-process map to Redis (`order_offer:<orderID>`, TTL = `offerTimeoutDuration`), so it survives a restart and is consistent across instances. The reject-vs-timeout race is resolved with an atomic Lua check-then-delete script.
 - [x] **Horizontal scaling** — done. `Hub` now fans every `SendToUser`/`BroadcastToRiders`/`BroadcastToAll` out through a shared Redis Pub/Sub channel (`ws:fanout`); every API instance subscribes and delivers locally only to clients it actually holds the connection for. Verified live with two server processes on different ports sharing one Postgres + Redis: an order created against instance A correctly reached a rider whose WS was connected to instance B. Candidate *selection* for dispatch (`GetOnlineRouteDistances`) already queried Postgres directly by `riders.is_online`, so combined with this, dispatch is now fully instance-count-agnostic end to end.
+
+---
+
+## 🔒 Security hardening
+
+A pass over auth/session handling, found by reviewing the code (not by a real incident). All fixed and verified live:
+
+- [x] **Admin self-signup closed** — `SignupRequest.Role` no longer accepts `admin` (was `oneof=customer rider shop_owner admin` — anyone could `POST /api/user/auth/signup` and become an admin). Admin accounts are now only created via `tools/create_admin`, a CLI script run directly against the DB — no HTTP path to mint one.
+- [x] **No insecure JWT secret fallback** — `pkg/jwt` used to fall back to a hardcoded string (`"super-secret-key-change-this-in-production"`, visible in source) whenever `JWT_SECRET` wasn't set, and — separately — read `JWT_SECRET` from the environment at package-init time, *before* `main()` ever calls `godotenv.Load()`, so setting it in `.env` silently had no effect either way. Now reads the secret lazily on first real use (after `.env` is loaded) and refuses to start at all if it's missing.
+- [x] **Rate limiting** — Redis-backed (`pkg/middleware.RateLimitByIP`, so the limit holds across every instance, not just whichever one receives a given request) on signup (5/hr/IP), login (10/5min/IP), verify-phone (10/5min/IP), refresh (20/5min/IP), and delivery-OTP verify (10/5min/IP).
+- [x] **OTP brute-force lockout** — `pkg/otp` now caps each OTP at 5 wrong guesses (tracked in Redis, keyed to that OTP) before deleting it and forcing a fresh one — closes the brute-force gap a 4-digit code would otherwise have within its 10-minute window. Also switched generation from `math/rand` to `crypto/rand`.
+- [x] **Logout / refresh-token revocation** — `POST /api/user/auth/logout` blocklists the refresh token (hashed, not stored raw) in Redis with a TTL matching its own remaining lifetime. A revoked refresh token can never mint a new access token again. The already-issued access token keeps working until its own ≤24h expiry — same accepted tradeoff as account suspension (see `UpdateUserStatus`): checking a blocklist on every authenticated request would trade away the point of a stateless access token for a same-day-at-most exposure window.
+- [x] **Security headers** — `X-Content-Type-Options`, `X-Frame-Options`, `Strict-Transport-Security`, `Referrer-Policy` set globally (`pkg/middleware.SecurityHeaders`).
+- [x] **Trusted proxies** — `router.SetTrustedProxies(nil)`; no reverse proxy/load balancer in front of this app yet, so `X-Forwarded-For` is never trusted (avoids IP-spoofing via a forged header). Update this if a real proxy is added later.
+- [x] **WebSocket origin check** — see the WS TODO list above.
 
 ---
 

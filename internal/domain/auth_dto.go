@@ -7,7 +7,9 @@ type SignupRequest struct {
 	Phone        string `json:"phone" binding:"required"`
 	Email        string `json:"email"`
 	Password     string `json:"password" binding:"required,min=6"`
-	Role         Role   `json:"role" binding:"required,oneof=customer rider shop_owner admin"`
+	// admin is deliberately excluded — admin accounts are never created via
+	// public signup (see tools/create_admin).
+	Role         Role   `json:"role" binding:"required,oneof=customer rider shop_owner"`
 	ProfilePhoto string `json:"profile_photo"`
 }
 
@@ -36,4 +38,8 @@ type RefreshTokenRequest struct {
 type RefreshTokenResponse struct {
 	AccessToken string    `json:"access_token"`
 	ValidTill   time.Time `json:"valid_till"`
+}
+
+type LogoutRequest struct {
+	RefreshToken string `json:"refresh_token" binding:"required"`
 }

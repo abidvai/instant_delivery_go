@@ -2,15 +2,19 @@ package otp
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
-	"math/rand"
+	"math/big"
 	"os"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 )
 
-const otpExpiry = 10 * time.Minute
+const (
+	otpExpiry   = 10 * time.Minute
+	maxAttempts = 5 // wrong guesses allowed before the OTP is invalidated
+)
 
 var rdb *redis.Client
 
@@ -26,6 +30,10 @@ func init() {
 	})
 }
 
+func attemptsKey(key string) string {
+	return "otp_attempts:" + key
+}
+
 // Generate creates a 4-digit OTP stored in Redis under the given key.
 // Key convention (callers are responsible):
 //   - Signup phone verification : "signup:<phone>"
@@ -33,19 +41,31 @@ func init() {
 //
 // OTP expires after 10 minutes and is deleted on first successful Verify.
 func Generate(key string) (string, error) {
-	code := fmt.Sprintf("%04d", rand.Intn(10000))
+	n, err := rand.Int(rand.Reader, big.NewInt(10000))
+	if err != nil {
+		return "", fmt.Errorf("failed to generate OTP: %w", err)
+	}
+	code := fmt.Sprintf("%04d", n.Int64())
 
 	ctx := context.Background()
 	if err := rdb.Set(ctx, key, code, otpExpiry).Err(); err != nil {
 		return "", fmt.Errorf("failed to store OTP: %w", err)
 	}
+	// A fresh OTP gets a fresh attempt budget — without this, attempts left
+	// over from a still-live previous OTP (re-requested before expiry)
+	// would unfairly carry over.
+	rdb.Del(ctx, attemptsKey(key))
 	return code, nil
 }
 
 // Verify checks if the submitted code matches the OTP stored under key.
 // Returns true + deletes the key on match (one-time use).
 // Returns false (no error) on mismatch.
-// Returns an error if the OTP has expired or Redis is unavailable.
+// Returns an error if the OTP expired, Redis is unavailable, or the
+// attempt budget for this key is exhausted (only a 4-digit code — without
+// a cap, 10,000 guesses inside the 10-minute window is trivial). A
+// lockout forces the caller to request a brand new OTP rather than
+// continuing to guess the same one.
 func Verify(key, submittedCode string) (bool, error) {
 	ctx := context.Background()
 
@@ -58,9 +78,19 @@ func Verify(key, submittedCode string) (bool, error) {
 	}
 
 	if stored != submittedCode {
+		attempts, incrErr := rdb.Incr(ctx, attemptsKey(key)).Result()
+		if incrErr == nil {
+			if attempts == 1 {
+				rdb.Expire(ctx, attemptsKey(key), otpExpiry)
+			}
+			if attempts >= maxAttempts {
+				rdb.Del(ctx, key, attemptsKey(key))
+				return false, fmt.Errorf("too many incorrect attempts — request a new OTP")
+			}
+		}
 		return false, nil // wrong code — caller returns "incorrect OTP"
 	}
 
-	rdb.Del(ctx, key) // one-time use
+	rdb.Del(ctx, key, attemptsKey(key)) // one-time use
 	return true, nil
 }

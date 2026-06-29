@@ -8,6 +8,7 @@ import (
 	"instant_delivery_go/config"
 	"instant_delivery_go/internal/app"
 	ws "instant_delivery_go/internal/websocket"
+	"instant_delivery_go/pkg/middleware"
 
 	"github.com/gin-gonic/gin"
 )
@@ -24,6 +25,15 @@ func main() {
 
 	// 4. Setup Gin Router
 	router := gin.Default()
+
+	// No reverse proxy/load balancer in front of this app yet — trust no
+	// proxy headers (X-Forwarded-For etc.) to avoid IP-spoofing via a
+	// forged header. If a specific proxy is added later, pass its IP/CIDR
+	// here instead of nil.
+	if err := router.SetTrustedProxies(nil); err != nil {
+		log.Fatalf("failed to configure trusted proxies: %v", err)
+	}
+	router.Use(middleware.SecurityHeaders())
 
 	router.GET("/ping", func(c *gin.Context) {
 		c.JSON(200, gin.H{

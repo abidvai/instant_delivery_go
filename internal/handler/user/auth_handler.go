@@ -90,3 +90,20 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 
 	response.Success(c, http.StatusOK, "Token refreshed successfully", tokenRes)
 }
+
+// Logout revokes a refresh token so it can't be used again to mint new
+// access tokens. POST /api/user/auth/logout
+func (h *AuthHandler) Logout(c *gin.Context) {
+	var req domain.LogoutRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	if err := h.authService.Logout(req.RefreshToken); err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Logged out successfully", nil)
+}

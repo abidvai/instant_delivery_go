@@ -1,17 +1,24 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
 	"instant_delivery_go/pkg/jwt"
 	"instant_delivery_go/pkg/otp"
+	sharedredis "instant_delivery_go/pkg/redis"
 	"instant_delivery_go/pkg/sms"
 
 	"golang.org/x/crypto/bcrypt"
 )
+
+func revokedRefreshKey(tokenHash string) string {
+	return "revoked_refresh:" + tokenHash
+}
 
 type AuthService struct {
 	userRepo repository.UserRepo
@@ -153,6 +160,11 @@ func (s *AuthService) RefreshToken(req *domain.RefreshTokenRequest) (*domain.Ref
 		return nil, errors.New("invalid token claims")
 	}
 
+	revoked, err := sharedredis.Client.Exists(context.Background(), revokedRefreshKey(jwt.TokenHash(req.RefreshToken))).Result()
+	if err == nil && revoked > 0 {
+		return nil, errors.New("this session has been logged out — please log in again")
+	}
+
 	user, err := s.userRepo.GetUserByID(userID)
 	if err != nil || user == nil {
 		return nil, errors.New("user not found")
@@ -170,6 +182,36 @@ func (s *AuthService) RefreshToken(req *domain.RefreshTokenRequest) (*domain.Ref
 		AccessToken: accessToken,
 		ValidTill:   validTill,
 	}, nil
+}
+
+// Logout revokes a refresh token so it can never be used again to mint a
+// new access token — added to a Redis blocklist (keyed by hash, not the
+// raw token) with a TTL matching the token's own remaining lifetime, after
+// which the blocklist entry is no longer needed since the token would have
+// expired naturally anyway. The currently-issued access token (if any)
+// keeps working until its own ≤24h expiry — the same accepted tradeoff as
+// account suspension (see UpdateUserStatus): checking a blocklist on every
+// single authenticated request would trade away the performance benefit
+// of stateless access tokens for a same-day-at-most exposure window.
+func (s *AuthService) Logout(refreshToken string) error {
+	claims, err := jwt.VerifyToken(refreshToken)
+	if err != nil {
+		return errors.New("invalid or expired refresh token")
+	}
+	if tokenType, ok := claims["type"].(string); !ok || tokenType != "refresh" {
+		return errors.New("invalid token type")
+	}
+
+	expUnix, ok := claims["exp"].(float64)
+	if !ok {
+		return errors.New("invalid token claims")
+	}
+	remaining := time.Until(time.Unix(int64(expUnix), 0))
+	if remaining <= 0 {
+		return nil // already expired — nothing left to revoke
+	}
+
+	return sharedredis.Client.Set(context.Background(), revokedRefreshKey(jwt.TokenHash(refreshToken)), "1", remaining).Err()
 }
 
 // ─── Helper ───────────────────────────────────────────────────────────────────

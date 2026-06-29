@@ -24,11 +24,12 @@ type App struct {
 	hub *ws.Hub
 
 	// Repositories (concrete structs that implement the interfaces)
-	userRepo   repository.UserRepo
-	riderRepo  repository.RiderRepo
-	orderRepo  repository.OrderRepo
-	configRepo repository.ConfigRepo
-	routeRepo  repository.RouteRepo
+	userRepo      repository.UserRepo
+	riderRepo     repository.RiderRepo
+	orderRepo     repository.OrderRepo
+	configRepo    repository.ConfigRepo
+	routeRepo     repository.RouteRepo
+	analyticsRepo repository.AnalyticsRepo
 
 	// Services
 	authService  *service.AuthService
@@ -54,6 +55,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.orderRepo = repository.NewOrderRepository(db)
 	a.configRepo = repository.NewConfigRepository(db)
 	a.routeRepo = repository.NewRouteRepository(db)
+	a.analyticsRepo = repository.NewAnalyticsRepository(db)
 
 	// Seed default config values (no-op if already seeded)
 	_ = a.configRepo.SeedDefaults()
@@ -69,7 +71,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.userHandler = userhandler.NewUserHandler(a.userService)
 	a.riderHandler = riderhandler.NewRiderHandler(a.riderService, a.orderService)
 	a.orderHandler = orderhandler.NewOrderHandler(a.orderService)
-	a.adminHandler = adminhandler.NewAdminHandler(a.configRepo)
+	a.adminHandler = adminhandler.NewAdminHandler(a.configRepo, a.analyticsRepo)
 
 	return a
 }
@@ -109,6 +111,10 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		admin.PUT("/configs/:key", a.adminHandler.UpdateConfig)
 		// Dispute/audit
 		admin.GET("/orders/:order_id/location-history", a.orderHandler.GetOrderLocationHistory)
+		// Analytics
+		admin.GET("/analytics/overview", a.adminHandler.GetAnalyticsOverview)
+		admin.GET("/analytics/orders-timeseries", a.adminHandler.GetOrdersTimeSeries)
+		admin.GET("/analytics/top-riders", a.adminHandler.GetTopRiders)
 	}
 
 	// ── Rider (protected) ──────────────────────────────────────────────────────

@@ -97,6 +97,13 @@ type ConfigRepo interface {
 	SeedDefaults() error
 }
 
+// AnalyticsRepo defines read-only reporting/dashboard queries for admins.
+type AnalyticsRepo interface {
+	GetOverview() (*OverviewStats, error)
+	GetOrdersTimeSeries(days int) ([]DailyOrderStats, error)
+	GetTopRiders(limit int) ([]TopRider, error)
+}
+
 // RouteRepo defines DB operations for Route and RouteStop lifecycle.
 type RouteRepo interface {
 	// GetActiveRoute returns the rider's current ACTIVE route (nil if none).

@@ -32,11 +32,12 @@ const offerTimeoutDuration = 20 * time.Second
 const orderBatchWindow = 3 * time.Second
 
 type OrderService struct {
-	orderRepo  repository.OrderRepo  // interface
-	userRepo   repository.UserRepo   // interface
-	configRepo repository.ConfigRepo // interface
-	routeRepo  repository.RouteRepo  // interface
-	hub        *ws.Hub
+	orderRepo    repository.OrderRepo  // interface
+	userRepo     repository.UserRepo   // interface
+	configRepo   repository.ConfigRepo // interface
+	routeRepo    repository.RouteRepo  // interface
+	hub          *ws.Hub
+	notifService *NotificationService
 
 	batchMu          sync.Mutex
 	pendingBatch     []*batchedOrder
@@ -52,13 +53,14 @@ type batchedOrder struct {
 	busyEligible []string
 }
 
-func NewOrderService(orderRepo repository.OrderRepo, userRepo repository.UserRepo, configRepo repository.ConfigRepo, routeRepo repository.RouteRepo, hub *ws.Hub) *OrderService {
+func NewOrderService(orderRepo repository.OrderRepo, userRepo repository.UserRepo, configRepo repository.ConfigRepo, routeRepo repository.RouteRepo, hub *ws.Hub, notifService *NotificationService) *OrderService {
 	return &OrderService{
-		orderRepo:  orderRepo,
-		userRepo:   userRepo,
-		configRepo: configRepo,
-		routeRepo:  routeRepo,
-		hub:        hub,
+		orderRepo:    orderRepo,
+		userRepo:     userRepo,
+		configRepo:   configRepo,
+		routeRepo:    routeRepo,
+		hub:          hub,
+		notifService: notifService,
 	}
 }
 
@@ -197,6 +199,8 @@ func (s *OrderService) ClaimOrder(riderUserID string, orderID string) error {
 		Type:    "ORDER_CLAIMED_BY_RIDER",
 		Payload: json.RawMessage(payloadBytes),
 	})
+	s.notifService.Send(order.CustomerID.String(), "Rider Found!", "Your order has been claimed by a rider.",
+		map[string]string{"type": "ORDER_CLAIMED", "order_id": orderID})
 
 	// ── Auto-create / append RouteStops ───────────────────────────────
 	s.upsertRouteStops(rider.ID, order)
@@ -338,6 +342,8 @@ func (s *OrderService) ConfirmPickup(riderUserID string, orderID string) error {
 		Type:    "ORDER_PICKED_UP",
 		Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s"}`, orderID)),
 	})
+	s.notifService.Send(order.CustomerID.String(), "Order Picked Up", "Your rider has picked up your parcel and is on the way.",
+		map[string]string{"type": "ORDER_PICKED_UP", "order_id": orderID})
 	return nil
 }
 
@@ -384,6 +390,8 @@ func (s *OrderService) GenerateDeliveryOTP(riderUserID string, orderID string) e
 		Type:    "DELIVERY_OTP_GENERATED",
 		Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s","otp":"%s"}`, orderID, code)),
 	})
+	s.notifService.Send(order.CustomerID.String(), "Rider Has Arrived", "Your rider is at the drop location. Check your SMS for the delivery OTP.",
+		map[string]string{"type": "DELIVERY_OTP_GENERATED", "order_id": orderID})
 
 	return nil
 }
@@ -455,6 +463,8 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 		Type:    "ORDER_DELIVERED",
 		Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s"}`, orderID)),
 	})
+	s.notifService.Send(order.CustomerID.String(), "Order Delivered!", "Your parcel has been delivered successfully.",
+		map[string]string{"type": "ORDER_DELIVERED", "order_id": orderID})
 	return nil
 }
 
@@ -810,6 +820,8 @@ func (s *OrderService) offerOrderToRider(order *domain.Order, riderUserID string
 		ExpiresInSeconds: int(offerTimeoutDuration.Seconds()),
 	})
 	s.hub.SendToUser(riderUserID, ws.Message{Type: "ORDER_OFFER", Payload: payload})
+	s.notifService.Send(riderUserID, "New Order Offer", fmt.Sprintf("You have %ds to accept a nearby delivery.", int(offerTimeoutDuration.Seconds())),
+		map[string]string{"type": "ORDER_OFFER", "order_id": order.ID.String()})
 
 	go func() {
 		time.Sleep(offerTimeoutDuration)
@@ -873,6 +885,8 @@ func (s *OrderService) sendNewOrder(order *domain.Order, riderUserIDs []string) 
 	msg := ws.Message{Type: "NEW_ORDER", Payload: payload}
 	for _, riderUserID := range riderUserIDs {
 		s.hub.SendToUser(riderUserID, msg)
+		s.notifService.Send(riderUserID, "New Order Available", "A delivery order is available near you.",
+			map[string]string{"type": "NEW_ORDER", "order_id": order.ID.String()})
 	}
 }
 
@@ -1290,6 +1304,8 @@ func (s *OrderService) DropOrder(riderUserID string, orderID string) error {
 		Type:    "ORDER_DROPPED_BY_RIDER",
 		Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s"}`, orderID)),
 	})
+	s.notifService.Send(order.CustomerID.String(), "Rider Dropped Order", "Your order is being reassigned to another rider.",
+		map[string]string{"type": "ORDER_DROPPED", "order_id": orderID})
 
 	// Re-dispatch the order so it can be batch-offered or re-broadcast
 	s.dispatchNewOrder(order)
@@ -1401,6 +1417,8 @@ func (s *OrderService) expireStaleOrders() {
 			Type:    "ORDER_EXPIRED",
 			Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s"}`, order.ID.String())),
 		})
+		s.notifService.Send(order.CustomerID.String(), "Order Expired", "No rider was available nearby. Please try again.",
+			map[string]string{"type": "ORDER_EXPIRED", "order_id": order.ID.String()})
 		fmt.Printf("[INFO] Order %s expired (no claim in %d min)\n", order.ID, orderTimeoutMinutes)
 	}
 }

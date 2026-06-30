@@ -27,6 +27,9 @@ Thumbs.db
 *.swp
 *.swo
 
+# Firebase service account key — never commit (contains private key)
+config/firebase_service_account.json
+
 # Logs
 *.log
 

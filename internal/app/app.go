@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"log"
 	"time"
 
 	adminhandler "instant_delivery_go/internal/handler/admin"
@@ -32,12 +33,14 @@ type App struct {
 	routeRepo     repository.RouteRepo
 	analyticsRepo repository.AnalyticsRepo
 	auditRepo     repository.AuditLogRepo
+	notifRepo     repository.NotificationRepo
 
 	// Services
 	authService  *service.AuthService
 	userService  *service.UserService
 	riderService *service.RiderService
 	orderService *service.OrderService
+	notifService *service.NotificationService
 
 	// Handlers
 	authHandler  *userhandler.AuthHandler
@@ -45,6 +48,7 @@ type App struct {
 	riderHandler *riderhandler.RiderHandler
 	orderHandler *orderhandler.OrderHandler
 	adminHandler *adminhandler.AdminHandler
+	notifHandler *userhandler.NotificationHandler
 }
 
 // New wires the entire dependency graph and returns a ready-to-use App.
@@ -59,6 +63,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.routeRepo = repository.NewRouteRepository(db)
 	a.analyticsRepo = repository.NewAnalyticsRepository(db)
 	a.auditRepo = repository.NewAuditLogRepository(db)
+	a.notifRepo = repository.NewNotificationRepository(db)
 
 	// Seed default config values (no-op if already seeded)
 	_ = a.configRepo.SeedDefaults()
@@ -67,7 +72,15 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.authService = service.NewAuthService(a.userRepo)
 	a.userService = service.NewUserService(a.userRepo, a.auditRepo)
 	a.riderService = service.NewRiderService(a.riderRepo, a.userRepo, a.orderRepo, hub)
-	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, hub)
+
+	// NotificationService is optional — app runs without FCM if credentials are missing.
+	var err error
+	a.notifService, err = service.NewNotificationService(a.notifRepo)
+	if err != nil {
+		log.Printf("[WARN] FCM push notifications disabled: %v", err)
+	}
+
+	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, hub, a.notifService)
 
 	// 3. Handlers — receive services
 	a.authHandler = userhandler.NewAuthHandler(a.authService)
@@ -75,6 +88,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.riderHandler = riderhandler.NewRiderHandler(a.riderService, a.orderService)
 	a.orderHandler = orderhandler.NewOrderHandler(a.orderService)
 	a.adminHandler = adminhandler.NewAdminHandler(a.configRepo, a.analyticsRepo, a.auditRepo)
+	a.notifHandler = userhandler.NewNotificationHandler(a.notifService)
 
 	return a
 }
@@ -97,6 +111,9 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 	{
 		user.GET("/me", a.userHandler.GetProfile)
 		user.PUT("/me", a.userHandler.UpdateProfile)
+		// FCM device token management
+		user.PUT("/device-token", a.notifHandler.RegisterDeviceToken)
+		user.DELETE("/device-token", a.notifHandler.RemoveDeviceToken)
 	}
 
 	// ── Admin (protected) ──────────────────────────────────────────────────────

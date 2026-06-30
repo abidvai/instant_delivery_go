@@ -73,6 +73,7 @@ func ConnectDB() {
 		&domain.ChatMessage{},
 		&domain.SystemConfig{},
 		&domain.AdminAuditLog{},
+		&domain.DeviceToken{},
 	)
 	if err != nil {
 		log.Fatal("Failed to migrate database:", err)

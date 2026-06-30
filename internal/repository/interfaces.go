@@ -110,6 +110,13 @@ type AuditLogRepo interface {
 	GetLogs(adminID, action, targetType, targetID string, limit, offset int) ([]domain.AdminAuditLog, int64, error)
 }
 
+// NotificationRepo manages FCM device tokens for push notification delivery.
+type NotificationRepo interface {
+	UpsertDeviceToken(userID, token, platform string) error
+	GetTokensByUserID(userID string) ([]string, error)
+	DeleteToken(token string) error
+}
+
 // RouteRepo defines DB operations for Route and RouteStop lifecycle.
 type RouteRepo interface {
 	// GetActiveRoute returns the rider's current ACTIVE route (nil if none).

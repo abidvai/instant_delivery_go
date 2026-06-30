@@ -91,6 +91,24 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Token refreshed successfully", tokenRes)
 }
 
+// GoogleAuth verifies a Firebase ID token and returns our JWT tokens.
+// POST /api/user/auth/google
+func (h *AuthHandler) GoogleAuth(c *gin.Context) {
+	var req domain.GoogleAuthRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	tokenRes, err := h.authService.GoogleAuth(&req)
+	if err != nil {
+		response.Error(c, http.StatusUnauthorized, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Google Sign-In successful", tokenRes)
+}
+
 // ForgotPassword sends a password-reset OTP to the given phone number.
 // POST /api/user/auth/forgot-password
 func (h *AuthHandler) ForgotPassword(c *gin.Context) {

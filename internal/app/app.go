@@ -12,6 +12,7 @@ import (
 	"instant_delivery_go/internal/repository"
 	"instant_delivery_go/internal/service"
 	ws "instant_delivery_go/internal/websocket"
+	firebasepkg "instant_delivery_go/pkg/firebase"
 	"instant_delivery_go/pkg/middleware"
 
 	"github.com/gin-gonic/gin"
@@ -69,15 +70,20 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	_ = a.configRepo.SeedDefaults()
 
 	// 2. Services — receive interfaces, not concrete types
-	a.authService = service.NewAuthService(a.userRepo)
+	var initErr error
+
+	firebaseAuthClient, initErr := firebasepkg.NewAuthClient()
+	if initErr != nil {
+		log.Printf("[WARN] Google Sign-In disabled: %v", initErr)
+	}
+	a.authService = service.NewAuthService(a.userRepo, firebaseAuthClient)
 	a.userService = service.NewUserService(a.userRepo, a.auditRepo)
 	a.riderService = service.NewRiderService(a.riderRepo, a.userRepo, a.orderRepo, hub)
 
 	// NotificationService is optional — app runs without FCM if credentials are missing.
-	var err error
-	a.notifService, err = service.NewNotificationService(a.notifRepo)
-	if err != nil {
-		log.Printf("[WARN] FCM push notifications disabled: %v", err)
+	a.notifService, initErr = service.NewNotificationService(a.notifRepo)
+	if initErr != nil {
+		log.Printf("[WARN] FCM push notifications disabled: %v", initErr)
 	}
 
 	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, hub, a.notifService)
@@ -103,6 +109,7 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		auth.POST("/login", middleware.RateLimitByIP("login", 10, 5*time.Minute), a.authHandler.Login)
 		auth.POST("/refresh", middleware.RateLimitByIP("refresh", 20, 5*time.Minute), a.authHandler.RefreshToken)
 		auth.POST("/logout", a.authHandler.Logout)
+		auth.POST("/google", middleware.RateLimitByIP("google-auth", 10, 5*time.Minute), a.authHandler.GoogleAuth)
 		auth.POST("/forgot-password", middleware.RateLimitByIP("forgot-password", 5, 15*time.Minute), a.authHandler.ForgotPassword)
 		auth.POST("/reset-password", middleware.RateLimitByIP("reset-password", 10, 15*time.Minute), a.authHandler.ResetPassword)
 	}

@@ -3,13 +3,11 @@ package service
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"instant_delivery_go/internal/repository"
+	firebasepkg "instant_delivery_go/pkg/firebase"
 
-	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/messaging"
-	"google.golang.org/api/option"
 )
 
 // NotificationService delivers FCM push notifications to user devices.
@@ -29,15 +27,7 @@ type pushJob struct {
 }
 
 func NewNotificationService(repo repository.NotificationRepo) (*NotificationService, error) {
-	credPath := os.Getenv("FIREBASE_SERVICE_ACCOUNT_PATH")
-	if credPath == "" {
-		credPath = "config/firebase_service_account.json"
-	}
-	app, err := firebase.NewApp(context.Background(), nil, option.WithCredentialsFile(credPath))
-	if err != nil {
-		return nil, fmt.Errorf("firebase init: %w", err)
-	}
-	client, err := app.Messaging(context.Background())
+	client, err := firebasepkg.NewMessagingClient()
 	if err != nil {
 		return nil, fmt.Errorf("firebase messaging client: %w", err)
 	}

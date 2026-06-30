@@ -13,6 +13,7 @@ import (
 	sharedredis "instant_delivery_go/pkg/redis"
 	"instant_delivery_go/pkg/sms"
 
+	firebaseauth "firebase.google.com/go/v4/auth"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -21,11 +22,12 @@ func revokedRefreshKey(tokenHash string) string {
 }
 
 type AuthService struct {
-	userRepo repository.UserRepo
+	userRepo     repository.UserRepo
+	firebaseAuth *firebaseauth.Client // nil = Google Sign-In disabled
 }
 
-func NewAuthService(userRepo repository.UserRepo) *AuthService {
-	return &AuthService{userRepo: userRepo}
+func NewAuthService(userRepo repository.UserRepo, firebaseAuth *firebaseauth.Client) *AuthService {
+	return &AuthService{userRepo: userRepo, firebaseAuth: firebaseAuth}
 }
 
 // Signup creates a new user account in UNVERIFIED state,
@@ -212,6 +214,94 @@ func (s *AuthService) Logout(refreshToken string) error {
 	}
 
 	return sharedredis.Client.Set(context.Background(), revokedRefreshKey(jwt.TokenHash(refreshToken)), "1", remaining).Err()
+}
+
+// GoogleAuth verifies a Firebase ID token from Google Sign-In and returns JWT tokens.
+//
+// Lookup order:
+//  1. Match by google_id  → existing Google user, login directly
+//  2. Match by email      → existing OTP user, link google_id and login
+//  3. No match            → new user; phone and role are required in the request
+func (s *AuthService) GoogleAuth(req *domain.GoogleAuthRequest) (*domain.TokenResponse, error) {
+	if s.firebaseAuth == nil {
+		return nil, errors.New("Google Sign-In is not configured on this server")
+	}
+
+	token, err := s.firebaseAuth.VerifyIDToken(context.Background(), req.IDToken)
+	if err != nil {
+		return nil, errors.New("invalid or expired Google token")
+	}
+
+	googleID := token.UID
+	email, _ := token.Claims["email"].(string)
+	name, _ := token.Claims["name"].(string)
+
+	// 1. Existing Google user
+	user, err := s.userRepo.GetUserByGoogleID(googleID)
+	if err != nil {
+		return nil, err
+	}
+	if user != nil {
+		if user.Status != "active" {
+			return nil, errors.New("this account has been suspended — contact support")
+		}
+		return s.generateTokenResponse(user)
+	}
+
+	// 2. Existing OTP user with same email — link accounts
+	if email != "" {
+		user, err = s.userRepo.GetUserByEmail(email)
+		if err != nil {
+			return nil, err
+		}
+		if user != nil {
+			if user.Status != "active" {
+				return nil, errors.New("this account has been suspended — contact support")
+			}
+			user.GoogleID = &googleID
+			if err := s.userRepo.UpdateUser(user); err != nil {
+				return nil, err
+			}
+			return s.generateTokenResponse(user)
+		}
+	}
+
+	// 3. New user — phone and role required
+	if req.Phone == "" {
+		return nil, errors.New("phone number is required for new users")
+	}
+	role := req.Role
+	if role == "" {
+		role = domain.RoleCustomer
+	}
+	if role == domain.RoleAdmin {
+		return nil, errors.New("admin accounts cannot be created via Google Sign-In")
+	}
+
+	existing, err := s.userRepo.GetUserByPhone(req.Phone)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return nil, errors.New("this phone number is already registered — please log in with your phone instead")
+	}
+
+	// Google already verified the user's identity — account is active immediately
+	newUser := &domain.User{
+		Name:            name,
+		Phone:           req.Phone,
+		Email:           email,
+		Password:        "",
+		GoogleID:        &googleID,
+		Role:            role,
+		IsPhoneVerified: true,
+		IsEmailVerified: email != "",
+		Status:          "active",
+	}
+	if err := s.userRepo.CreateUser(newUser); err != nil {
+		return nil, err
+	}
+	return s.generateTokenResponse(newUser)
 }
 
 // ForgotPassword sends a password-reset OTP to the user's registered phone.

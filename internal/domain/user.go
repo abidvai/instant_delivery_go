@@ -21,6 +21,7 @@ type User struct {
 	Phone              string         `gorm:"type:varchar;unique;not null" json:"phone"`
 	Email              string         `gorm:"type:varchar;unique" json:"email"`
 	Password           string         `gorm:"type:varchar;not null" json:"-"`
+	GoogleID           *string        `gorm:"type:varchar;uniqueIndex" json:"google_id,omitempty"`
 	IsEmailVerified    bool           `gorm:"default:false" json:"is_email_verified"`
 	IsPhoneVerified    bool           `gorm:"default:false" json:"is_phone_verified"`
 	VerificationStatus string         `gorm:"type:varchar;default:'unverified'" json:"verification_status"`

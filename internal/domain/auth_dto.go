@@ -44,6 +44,15 @@ type LogoutRequest struct {
 	RefreshToken string `json:"refresh_token" binding:"required"`
 }
 
+// GoogleAuthRequest is sent by Flutter after Google Sign-In.
+// For new users, Role and Phone are required.
+// For returning users (matched by google_id or email), they are ignored.
+type GoogleAuthRequest struct {
+	IDToken string `json:"id_token" binding:"required"`
+	Role    Role   `json:"role"`
+	Phone   string `json:"phone"`
+}
+
 type ForgotPasswordRequest struct {
 	Phone string `json:"phone" binding:"required"`
 }

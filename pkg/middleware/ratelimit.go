@@ -3,7 +3,9 @@ package middleware
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	"instant_delivery_go/pkg/response"
@@ -35,10 +37,32 @@ func RateLimitByIP(bucket string, limit int, window time.Duration) gin.HandlerFu
 			sharedredis.Client.Expire(ctx, key, window)
 		}
 		if count > int64(limit) {
-			response.Error(c, http.StatusTooManyRequests, "Too many requests — please wait and try again later", nil)
+			ttl, err := sharedredis.Client.TTL(ctx, key).Result()
+			if err != nil || ttl <= 0 {
+				ttl = window
+			}
+			retryAfterSecs := int(math.Ceil(ttl.Seconds()))
+			c.Header("Retry-After", strconv.Itoa(retryAfterSecs))
+			response.Error(c, http.StatusTooManyRequests,
+				fmt.Sprintf("Too many attempts. Please try again in %s.", formatDuration(ttl)),
+				nil,
+			)
 			c.Abort()
 			return
 		}
 		c.Next()
 	}
+}
+
+func formatDuration(d time.Duration) string {
+	d = d.Round(time.Second)
+	mins := int(d.Minutes())
+	secs := int(d.Seconds()) % 60
+	if mins > 0 && secs > 0 {
+		return fmt.Sprintf("%d minute(s) %d second(s)", mins, secs)
+	}
+	if mins > 0 {
+		return fmt.Sprintf("%d minute(s)", mins)
+	}
+	return fmt.Sprintf("%d second(s)", secs)
 }

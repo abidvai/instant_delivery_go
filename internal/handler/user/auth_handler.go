@@ -91,6 +91,37 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Token refreshed successfully", tokenRes)
 }
 
+// ForgotPassword sends a password-reset OTP to the given phone number.
+// POST /api/user/auth/forgot-password
+func (h *AuthHandler) ForgotPassword(c *gin.Context) {
+	var req domain.ForgotPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	// Always 200 — don't reveal whether the phone is registered
+	_ = h.authService.ForgotPassword(req.Phone)
+	response.Success(c, http.StatusOK, "If this phone is registered, an OTP has been sent.", nil)
+}
+
+// ResetPassword verifies the OTP and sets a new password.
+// POST /api/user/auth/reset-password
+func (h *AuthHandler) ResetPassword(c *gin.Context) {
+	var req domain.ResetPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	if err := h.authService.ResetPassword(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Password reset successfully. Please log in.", nil)
+}
+
 // Logout revokes a refresh token so it can't be used again to mint new
 // access tokens. POST /api/user/auth/logout
 func (h *AuthHandler) Logout(c *gin.Context) {

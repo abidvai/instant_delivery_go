@@ -103,6 +103,8 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		auth.POST("/login", middleware.RateLimitByIP("login", 10, 5*time.Minute), a.authHandler.Login)
 		auth.POST("/refresh", middleware.RateLimitByIP("refresh", 20, 5*time.Minute), a.authHandler.RefreshToken)
 		auth.POST("/logout", a.authHandler.Logout)
+		auth.POST("/forgot-password", middleware.RateLimitByIP("forgot-password", 5, 15*time.Minute), a.authHandler.ForgotPassword)
+		auth.POST("/reset-password", middleware.RateLimitByIP("reset-password", 10, 15*time.Minute), a.authHandler.ResetPassword)
 	}
 
 	// ── User (protected) ───────────────────────────────────────────────────────

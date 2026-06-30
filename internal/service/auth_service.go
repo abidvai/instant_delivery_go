@@ -214,6 +214,60 @@ func (s *AuthService) Logout(refreshToken string) error {
 	return sharedredis.Client.Set(context.Background(), revokedRefreshKey(jwt.TokenHash(refreshToken)), "1", remaining).Err()
 }
 
+// ForgotPassword sends a password-reset OTP to the user's registered phone.
+// Fails silently for unknown phones to avoid user enumeration.
+func (s *AuthService) ForgotPassword(phone string) error {
+	user, err := s.userRepo.GetUserByPhone(phone)
+	if err != nil {
+		return err
+	}
+	if user == nil || !user.IsPhoneVerified {
+		// Don't reveal whether the phone exists
+		return nil
+	}
+
+	code, err := otp.Generate("reset:" + phone)
+	if err != nil {
+		return fmt.Errorf("failed to generate OTP: %w", err)
+	}
+
+	message := fmt.Sprintf(
+		"[Instant Delivery] Your password reset code is: %s\nValid for 10 minutes. Do not share this code.",
+		code,
+	)
+	if err := sms.Send(phone, message); err != nil {
+		fmt.Printf("[WARN] Password reset OTP generated for %s but SMS failed: %v\n", phone, err)
+	}
+	return nil
+}
+
+// ResetPassword verifies the OTP and sets a new password.
+func (s *AuthService) ResetPassword(req *domain.ResetPasswordRequest) error {
+	user, err := s.userRepo.GetUserByPhone(req.Phone)
+	if err != nil {
+		return err
+	}
+	if user == nil {
+		return errors.New("no account found with this phone number")
+	}
+
+	valid, err := otp.Verify("reset:"+req.Phone, req.OTP)
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return errors.New("incorrect OTP")
+	}
+
+	hashed, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return errors.New("failed to hash password")
+	}
+
+	user.Password = string(hashed)
+	return s.userRepo.UpdateUser(user)
+}
+
 // ─── Helper ───────────────────────────────────────────────────────────────────
 
 func (s *AuthService) generateTokenResponse(user *domain.User) (*domain.TokenResponse, error) {

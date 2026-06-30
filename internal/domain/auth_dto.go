@@ -43,3 +43,13 @@ type RefreshTokenResponse struct {
 type LogoutRequest struct {
 	RefreshToken string `json:"refresh_token" binding:"required"`
 }
+
+type ForgotPasswordRequest struct {
+	Phone string `json:"phone" binding:"required"`
+}
+
+type ResetPasswordRequest struct {
+	Phone       string `json:"phone" binding:"required"`
+	OTP         string `json:"otp" binding:"required,len=4"`
+	NewPassword string `json:"new_password" binding:"required,min=6"`
+}

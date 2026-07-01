@@ -218,3 +218,45 @@ func (s *RiderService) UpdateLocation(riderUserID string, req *domain.UpdateRide
 	s.hub.SendToUser(customerID, ws.Message{Type: "RIDER_LOCATION_UPDATE", Payload: payload})
 	return nil
 }
+
+// SetOnlineStatus lets a rider manually go online or offline.
+// Verified riders only — unverified riders cannot go online.
+func (s *RiderService) SetOnlineStatus(userID string, online bool) error {
+	user, err := s.userRepo.GetUserByID(userID)
+	if err != nil || user == nil {
+		return errors.New("user not found")
+	}
+	if user.VerificationStatus != "verified" {
+		return errors.New("only verified riders can go online")
+	}
+	return s.riderRepo.SetOnlineStatus(userID, online)
+}
+
+// GetMyDocuments returns all documents submitted by this rider with their current statuses.
+func (s *RiderService) GetMyDocuments(userID string) ([]domain.RiderDocument, error) {
+	return s.userRepo.GetRiderDocumentsByUserID(userID)
+}
+
+// ReuploadDocument lets a rider update a rejected document's file URL and
+// resets its status to "pending" for admin re-review.
+func (s *RiderService) ReuploadDocument(userID, docID string, req *domain.ReuploadDocumentRequest) error {
+	doc, err := s.userRepo.GetRiderDocument(docID)
+	if err != nil {
+		return err
+	}
+	if doc == nil {
+		return errors.New("document not found")
+	}
+	if doc.UserID.String() != userID {
+		return errors.New("you do not own this document")
+	}
+	if doc.Status == "approved" {
+		return errors.New("approved documents cannot be re-uploaded")
+	}
+	doc.FileURL = req.FileURL
+	if req.DocumentNumber != "" {
+		doc.DocumentNumber = req.DocumentNumber
+	}
+	doc.Status = "pending"
+	return s.userRepo.UpdateRiderDocument(doc)
+}

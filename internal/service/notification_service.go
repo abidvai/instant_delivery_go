@@ -2,17 +2,19 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
+	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
 	firebasepkg "instant_delivery_go/pkg/firebase"
 
 	"firebase.google.com/go/v4/messaging"
+	"github.com/google/uuid"
 )
 
-// NotificationService delivers FCM push notifications to user devices.
-// All sends are asynchronous: callers enqueue a job and return immediately;
-// the single worker goroutine drains the queue and handles invalid-token cleanup.
+// NotificationService delivers FCM push notifications to user devices and
+// persists every notification to the DB for in-app history.
 type NotificationService struct {
 	msgClient *messaging.Client
 	repo      repository.NotificationRepo
@@ -40,8 +42,7 @@ func NewNotificationService(repo repository.NotificationRepo) (*NotificationServ
 	return svc, nil
 }
 
-// Send enqueues a push notification for async delivery. Non-blocking — if the
-// queue is full (1000 in-flight jobs), the push is dropped with a warning.
+// Send enqueues a push notification for async delivery. Non-blocking.
 func (s *NotificationService) Send(userID, title, body string, data map[string]string) {
 	if s == nil {
 		return
@@ -63,9 +64,45 @@ func (s *NotificationService) RemoveToken(token string) error {
 	return s.repo.DeleteToken(token)
 }
 
+// GetNotifications returns paginated notification history for a user.
+func (s *NotificationService) GetNotifications(userID string, limit, offset int) ([]domain.Notification, int64, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	return s.repo.GetNotifications(userID, limit, offset)
+}
+
+// MarkAsRead marks a single notification as read.
+func (s *NotificationService) MarkAsRead(notifID, userID string) error {
+	return s.repo.MarkAsRead(notifID, userID)
+}
+
+// MarkAllAsRead marks every unread notification for a user as read.
+func (s *NotificationService) MarkAllAsRead(userID string) error {
+	return s.repo.MarkAllAsRead(userID)
+}
+
+// GetUnreadCount returns the count of unread notifications for badge display.
+func (s *NotificationService) GetUnreadCount(userID string) (int64, error) {
+	return s.repo.GetUnreadCount(userID)
+}
+
 func (s *NotificationService) worker() {
 	ctx := context.Background()
 	for job := range s.queue {
+		// Save to notification history DB (non-fatal on error)
+		uid, err := uuid.Parse(job.UserID)
+		if err == nil {
+			dataJSON, _ := json.Marshal(job.Data)
+			_ = s.repo.SaveNotification(&domain.Notification{
+				UserID: uid,
+				Title:  job.Title,
+				Body:   job.Body,
+				Data:   string(dataJSON),
+			})
+		}
+
+		// Deliver via FCM to all registered device tokens
 		tokens, err := s.repo.GetTokensByUserID(job.UserID)
 		if err != nil || len(tokens) == 0 {
 			continue

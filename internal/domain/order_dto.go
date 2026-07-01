@@ -39,6 +39,7 @@ type OrderHistoryItemDTO struct {
 	PickupLng       float64          `json:"pickup_lng"`
 	DropLat         float64          `json:"drop_lat"`
 	DropLng         float64          `json:"drop_lng"`
+	AssignedAt      *time.Time       `json:"assigned_at,omitempty"`
 	CreatedAt       time.Time        `json:"created_at"`
 	UpdatedAt       time.Time        `json:"updated_at"`
 	RiderRating     *float64         `json:"rider_rating,omitempty"`

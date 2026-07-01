@@ -108,6 +108,12 @@ func (r *UserRepository) UpdateRiderDocument(doc *domain.RiderDocument) error {
 	return r.db.Save(doc).Error
 }
 
+func (r *UserRepository) GetRiderDocumentsByUserID(userID string) ([]domain.RiderDocument, error) {
+	var docs []domain.RiderDocument
+	err := r.db.Where("user_id = ?", userID).Order("created_at ASC").Find(&docs).Error
+	return docs, err
+}
+
 // GetUsersFiltered returns a paginated, filtered list of users for admin
 // management, plus the total matching count (for pagination). Any filter
 // left empty is not applied. search matches phone/name/email (ILIKE).

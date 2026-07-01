@@ -81,3 +81,14 @@ func (r *RiderRepository) SetOffline(userID string) error {
 		"status":    "offline",
 	}).Error
 }
+
+func (r *RiderRepository) SetOnlineStatus(userID string, online bool) error {
+	status := "offline"
+	if online {
+		status = "online"
+	}
+	return r.db.Model(&domain.Rider{}).Where("user_id = ?", userID).Updates(map[string]interface{}{
+		"is_online": online,
+		"status":    status,
+	}).Error
+}

@@ -65,40 +65,6 @@ func (s *UserService) UpdateProfile(userID string, req *domain.UpdateProfileRequ
 		user.ProfilePhoto = req.ProfilePhoto
 	}
 
-	if req.Addresses != nil {
-		var addresses []domain.Address
-		for _, a := range req.Addresses {
-			addresses = append(addresses, domain.Address{
-				UserID:      user.ID,
-				Label:       a.Label,
-				AddressLine: a.AddressLine,
-				Area:        a.Area,
-				City:        a.City,
-				Latitude:    a.Latitude,
-				Longitude:   a.Longitude,
-				IsDefault:   a.IsDefault,
-			})
-		}
-		if err := s.userRepo.ReplaceAddresses(user, addresses); err != nil {
-			return nil, err
-		}
-	}
-
-	if req.Documents != nil {
-		var docs []domain.RiderDocument
-		for _, d := range req.Documents {
-			docs = append(docs, domain.RiderDocument{
-				UserID:  user.ID,
-				Type:    d.Type,
-				FileURL: d.FileURL,
-				Status:  "pending",
-			})
-		}
-		if err := s.userRepo.ReplaceDocuments(user, docs); err != nil {
-			return nil, err
-		}
-	}
-
 	if err = s.userRepo.UpdateUser(user); err != nil {
 		return nil, err
 	}

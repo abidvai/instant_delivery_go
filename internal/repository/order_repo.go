@@ -506,3 +506,18 @@ func (r *OrderRepository) GetExpiredOpenOrders(cutoff time.Time) ([]domain.Order
 	err := r.db.Where("status = 'OPEN' AND created_at < ?", cutoff).Find(&orders).Error
 	return orders, err
 }
+
+func (r *OrderRepository) SetAssignedAt(orderID string, t time.Time) error {
+	return r.db.Model(&domain.Order{}).Where("id = ?", orderID).Update("assigned_at", t).Error
+}
+
+// CountCustomerCancellations counts order events of type RIDER_CANCEL_FEE (customer
+// cancelled a claimed order) for this customer since the given time.
+func (r *OrderRepository) CountCustomerCancellations(customerID string, since time.Time) (int64, error) {
+	var count int64
+	err := r.db.Model(&domain.OrderEvent{}).
+		Where("actor_id = ? AND actor_type = ? AND event_type = ? AND created_at >= ?",
+			customerID, "customer", "RIDER_CANCEL_FEE", since).
+		Count(&count).Error
+	return count, err
+}

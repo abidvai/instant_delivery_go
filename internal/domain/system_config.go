@@ -14,4 +14,7 @@ type SystemConfig struct {
 const (
 	ConfigMaxConcurrentOrders  = "max_concurrent_orders"
 	ConfigRouteProximityMeters = "route_proximity_meters"
+	ConfigCancelWindowMinutes  = "cancel_window_minutes"
+	ConfigCancelFeeBDT         = "cancel_fee_bdt"
+	ConfigMaxCancelsPerWeek    = "max_cancels_per_week"
 )

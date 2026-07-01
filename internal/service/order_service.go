@@ -159,6 +159,10 @@ func (s *OrderService) ClaimOrder(riderUserID string, orderID string) error {
 		fmt.Printf("[WARN] ClaimOrder: failed to clear offer key for %s: %v\n", orderID, err)
 	}
 
+	// Stamp assigned_at so the cancel window can be enforced.
+	now := time.Now()
+	_ = s.orderRepo.SetAssignedAt(orderID, now)
+
 	orderUUID, _ := uuid.Parse(orderID)
 	_ = s.orderRepo.AppendOrderEvent(&domain.OrderEvent{
 		OrderID:   orderUUID,
@@ -1017,12 +1021,29 @@ func (s *OrderService) RateRider(customerUserID string, orderID string, req *dom
 // GetOrderDetail returns the live status of a single order for the customer who
 // placed it — a REST fallback for when the customer's WS connection missed an
 // update or the app was restarted mid-delivery.
-func (s *OrderService) GetOrderDetail(customerUserID string, orderID string) (*domain.OrderHistoryItemDTO, error) {
+// GetOrderDetail returns order details for either the customer who placed it
+// or the rider currently assigned to it.
+func (s *OrderService) GetOrderDetail(requesterID string, orderID string) (*domain.OrderHistoryItemDTO, error) {
 	order, err := s.orderRepo.GetOrderByID(orderID)
 	if err != nil {
 		return nil, err
 	}
-	if order == nil || order.CustomerID.String() != customerUserID {
+	if order == nil {
+		return nil, errors.New("order not found")
+	}
+
+	// Allow access to the customer OR the assigned rider.
+	isCustomer := order.CustomerID.String() == requesterID
+	isAssignedRider := false
+	if !isCustomer {
+		if claim, err := s.orderRepo.GetOrderClaimByOrderID(orderID); err == nil && claim != nil {
+			rider, err := s.orderRepo.GetRiderByID(claim.RiderID)
+			if err == nil && rider != nil && rider.UserID.String() == requesterID {
+				isAssignedRider = true
+			}
+		}
+	}
+	if !isCustomer && !isAssignedRider {
 		return nil, errors.New("order not found")
 	}
 
@@ -1039,6 +1060,7 @@ func (s *OrderService) GetOrderDetail(customerUserID string, orderID string) (*d
 		PickupLng:     order.PickupLng,
 		DropLat:       order.DropLat,
 		DropLng:       order.DropLng,
+		AssignedAt:    order.AssignedAt,
 		CreatedAt:     order.CreatedAt,
 		UpdatedAt:     order.UpdatedAt,
 		RiderRating:   order.RiderRating,
@@ -1223,25 +1245,93 @@ func (s *OrderService) GetRiderOrderHistory(riderUserID string, statusFilter str
 
 // ─── Order Lifecycle: Cancel & Drop ──────────────────────────────────────────
 
-// CancelOrder allows a customer to cancel their own OPEN order.
-// CLAIMED, PICKED_UP, or DELIVERED orders cannot be cancelled by the customer.
-func (s *OrderService) CancelOrder(customerID string, orderID string) error {
+// CancelOrder allows a customer to cancel their own OPEN or CLAIMED order.
+// Returns the cancellation fee charged (0 if no fee). Fee is logged but not
+// deducted from a wallet yet — wire to payment when wallet is added.
+func (s *OrderService) CancelOrder(customerID string, orderID string) (cancelFee float64, err error) {
 	order, err := s.orderRepo.GetOrderByID(orderID)
 	if err != nil || order == nil {
-		return errors.New("order not found")
+		return 0, errors.New("order not found")
 	}
 	if order.CustomerID.String() != customerID {
-		return errors.New("you can only cancel your own orders")
+		return 0, errors.New("you can only cancel your own orders")
 	}
-	if order.Status != "OPEN" {
-		return fmt.Errorf("order is in '%s' state; only OPEN orders can be cancelled", order.Status)
+	allowedStatuses := map[string]bool{"OPEN": true, "CLAIMED": true}
+	if !allowedStatuses[order.Status] {
+		return 0, fmt.Errorf("order is in '%s' state and cannot be cancelled", order.Status)
+	}
+
+	// CLAIMED orders: enforce cancel window + charge fee + check abuse limit.
+	if order.Status == "CLAIMED" && order.AssignedAt != nil {
+		windowStr, _ := s.configRepo.GetConfig(domain.ConfigCancelWindowMinutes)
+		windowMins, _ := strconv.Atoi(windowStr)
+		if windowMins <= 0 {
+			windowMins = 2
+		}
+		elapsed := time.Since(*order.AssignedAt)
+		if elapsed > time.Duration(windowMins)*time.Minute {
+			return 0, fmt.Errorf("cancel window has passed — you cannot cancel more than %d minute(s) after a rider is assigned", windowMins)
+		}
+
+		// Check weekly cancel abuse limit.
+		maxStr, _ := s.configRepo.GetConfig(domain.ConfigMaxCancelsPerWeek)
+		maxCancels, _ := strconv.Atoi(maxStr)
+		if maxCancels <= 0 {
+			maxCancels = 3
+		}
+		since := time.Now().AddDate(0, 0, -7)
+		recentCount, _ := s.orderRepo.CountCustomerCancellations(customerID, since)
+		if recentCount >= int64(maxCancels) {
+			return 0, fmt.Errorf("your ordering is temporarily restricted due to %d cancellations in the last 7 days", recentCount)
+		}
+
+		// Resolve cancel fee.
+		feeStr, _ := s.configRepo.GetConfig(domain.ConfigCancelFeeBDT)
+		cancelFee, _ = strconv.ParseFloat(feeStr, 64)
+	}
+
+	// Release the rider's claim slot.
+	var riderUserID string
+	if order.Status == "CLAIMED" {
+		claim, _ := s.orderRepo.GetOrderClaimByOrderID(orderID)
+		if claim != nil {
+			_ = s.orderRepo.CancelClaimAndReopenOrder(orderID, claim.RiderID)
+			riderUserID = claim.RiderID.String()
+		}
 	}
 
 	if err := s.orderRepo.UpdateOrderStatus(orderID, "CANCELLED"); err != nil {
-		return err
+		return 0, err
 	}
 
 	custUUID, _ := uuid.Parse(customerID)
+
+	// Log the fee as a distinct event so CountCustomerCancellations can find it.
+	if cancelFee > 0 {
+		feeNote := fmt.Sprintf("Customer cancelled after rider assigned. Cancellation fee: %.0f BDT.", cancelFee)
+		_ = s.orderRepo.AppendOrderEvent(&domain.OrderEvent{
+			OrderID:   order.ID,
+			EventType: "RIDER_CANCEL_FEE",
+			ActorID:   &custUUID,
+			ActorType: "customer",
+			Note:      feeNote,
+		})
+		// Notify rider of compensation.
+		if riderUserID != "" {
+			compMsg := fmt.Sprintf("Order cancelled by customer. You will receive %.0f BDT compensation.", cancelFee)
+			s.notifService.Send(riderUserID, "Order Cancelled — Compensation", compMsg, map[string]string{"order_id": orderID})
+		}
+	} else if riderUserID != "" {
+		// Cancelled within window but no fee (e.g., fee=0 config) — still notify rider.
+		s.notifService.Send(riderUserID, "Order Cancelled", "The customer cancelled the order.", map[string]string{"order_id": orderID})
+	}
+
+	// Notify rider via WebSocket regardless.
+	if riderUserID != "" {
+		payload, _ := json.Marshal(map[string]string{"order_id": orderID})
+		s.hub.SendToUser(riderUserID, ws.Message{Type: "ORDER_CANCELLED", Payload: payload})
+	}
+
 	_ = s.orderRepo.AppendOrderEvent(&domain.OrderEvent{
 		OrderID:   order.ID,
 		EventType: "CANCELLED",
@@ -1250,9 +1340,8 @@ func (s *OrderService) CancelOrder(customerID string, orderID string) error {
 		Note:      "Customer cancelled the order.",
 	})
 
-	// Notify all riders to remove this order from their feed
 	s.broadcastOrderCancelled(orderID)
-	return nil
+	return cancelFee, nil
 }
 
 // DropOrder allows a rider to unclaim a CLAIMED order, returning it to OPEN

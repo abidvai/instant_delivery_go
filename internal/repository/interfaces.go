@@ -26,6 +26,7 @@ type UserRepo interface {
 	GetUsersFiltered(role, status, verificationStatus, search string, limit, offset int) ([]domain.User, int64, error)
 	GetUserByGoogleID(googleID string) (*domain.User, error)
 	GetUserByEmail(email string) (*domain.User, error)
+	GetRiderDocumentsByUserID(userID string) ([]domain.RiderDocument, error)
 }
 
 // RiderRepo defines all DB operations specific to riders.
@@ -40,6 +41,8 @@ type RiderRepo interface {
 	UpdateLocation(userID string, lat, lng float64) error
 	// SetOffline marks a rider offline — called when their WS connection drops.
 	SetOffline(userID string) error
+	// SetOnlineStatus sets is_online explicitly — called from the rider's manual toggle.
+	SetOnlineStatus(userID string, online bool) error
 }
 
 // OrderRepo defines all DB operations for orders, claims, and events.
@@ -80,6 +83,12 @@ type OrderRepo interface {
 	CancelClaimAndReopenOrder(orderID string, riderID uuid.UUID) error
 	// GetExpiredOpenOrders returns OPEN orders created before the given cutoff time.
 	GetExpiredOpenOrders(cutoff time.Time) ([]domain.Order, error)
+	// SetAssignedAt stamps the moment a rider claimed the order (for cancel-window enforcement).
+	SetAssignedAt(orderID string, t time.Time) error
+	// CountCustomerCancellations counts how many times this customer cancelled a
+	// CLAIMED order (after rider assigned) within the given time window.
+	CountCustomerCancellations(customerID string, since time.Time) (int64, error)
+
 	// GetRouteDistances runs a single PostGIS query to compute, for every rider
 	// in userIDs, whether they have an active route and the geodesic distance
 	// from that route to the candidate pickup/drop point. Replaces the old
@@ -112,11 +121,26 @@ type AuditLogRepo interface {
 	GetLogs(adminID, action, targetType, targetID string, limit, offset int) ([]domain.AdminAuditLog, int64, error)
 }
 
-// NotificationRepo manages FCM device tokens for push notification delivery.
+// NotificationRepo manages FCM device tokens and notification history.
 type NotificationRepo interface {
 	UpsertDeviceToken(userID, token, platform string) error
 	GetTokensByUserID(userID string) ([]string, error)
 	DeleteToken(token string) error
+	SaveNotification(n *domain.Notification) error
+	GetNotifications(userID string, limit, offset int) ([]domain.Notification, int64, error)
+	GetUnreadCount(userID string) (int64, error)
+	MarkAsRead(notifID, userID string) error
+	MarkAllAsRead(userID string) error
+}
+
+// AddressRepo manages individual address CRUD for users.
+type AddressRepo interface {
+	GetAddresses(userID string) ([]domain.Address, error)
+	CreateAddress(address *domain.Address) error
+	GetAddressByID(id, userID string) (*domain.Address, error)
+	UpdateAddress(address *domain.Address) error
+	DeleteAddress(id, userID string) error
+	ClearDefault(userID string) error
 }
 
 // RouteRepo defines DB operations for Route and RouteStop lifecycle.

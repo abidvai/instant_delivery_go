@@ -35,6 +35,7 @@ type Order struct {
 	FinalPrice      float64    `gorm:"type:decimal(10,2)" json:"final_price"`
 	RiderRating     *float64   `gorm:"type:decimal(3,2)" json:"rider_rating,omitempty"`
 	RiderReview     string     `gorm:"type:text" json:"rider_review,omitempty"`
+	AssignedAt      *time.Time `gorm:"index" json:"assigned_at,omitempty"`
 	CreatedAt       time.Time  `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt       time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
 

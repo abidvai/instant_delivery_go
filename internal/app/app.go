@@ -19,14 +19,11 @@ import (
 	"gorm.io/gorm"
 )
 
-// App is the central dependency injection container.
-// It wires repositories → services → handlers in one place.
-// Routes are registered via RegisterRoutes — no more repeated wiring in each route file.
 type App struct {
 	db  *gorm.DB
 	hub *ws.Hub
 
-	// Repositories (concrete structs that implement the interfaces)
+	// Repositories
 	userRepo      repository.UserRepo
 	riderRepo     repository.RiderRepo
 	orderRepo     repository.OrderRepo
@@ -35,28 +32,30 @@ type App struct {
 	analyticsRepo repository.AnalyticsRepo
 	auditRepo     repository.AuditLogRepo
 	notifRepo     repository.NotificationRepo
+	addressRepo   repository.AddressRepo
 
 	// Services
-	authService  *service.AuthService
-	userService  *service.UserService
-	riderService *service.RiderService
-	orderService *service.OrderService
-	notifService *service.NotificationService
+	authService    *service.AuthService
+	userService    *service.UserService
+	riderService   *service.RiderService
+	orderService   *service.OrderService
+	notifService   *service.NotificationService
+	addressService *service.AddressService
 
 	// Handlers
-	authHandler  *userhandler.AuthHandler
-	userHandler  *userhandler.UserHandler
-	riderHandler *riderhandler.RiderHandler
-	orderHandler *orderhandler.OrderHandler
-	adminHandler *adminhandler.AdminHandler
-	notifHandler *userhandler.NotificationHandler
+	authHandler    *userhandler.AuthHandler
+	userHandler    *userhandler.UserHandler
+	riderHandler   *riderhandler.RiderHandler
+	orderHandler   *orderhandler.OrderHandler
+	adminHandler   *adminhandler.AdminHandler
+	notifHandler   *userhandler.NotificationHandler
+	addressHandler *userhandler.AddressHandler
 }
 
-// New wires the entire dependency graph and returns a ready-to-use App.
 func New(db *gorm.DB, hub *ws.Hub) *App {
 	a := &App{db: db, hub: hub}
 
-	// 1. Repositories — concrete structs implement the interfaces
+	// 1. Repositories
 	a.userRepo = repository.NewUserRepository(db)
 	a.riderRepo = repository.NewRiderRepository(db)
 	a.orderRepo = repository.NewOrderRepository(db)
@@ -65,11 +64,11 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.analyticsRepo = repository.NewAnalyticsRepository(db)
 	a.auditRepo = repository.NewAuditLogRepository(db)
 	a.notifRepo = repository.NewNotificationRepository(db)
+	a.addressRepo = repository.NewAddressRepository(db)
 
-	// Seed default config values (no-op if already seeded)
 	_ = a.configRepo.SeedDefaults()
 
-	// 2. Services — receive interfaces, not concrete types
+	// 2. Services
 	var initErr error
 
 	firebaseAuthClient, initErr := firebasepkg.NewAuthClient()
@@ -80,26 +79,26 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.userService = service.NewUserService(a.userRepo, a.auditRepo)
 	a.riderService = service.NewRiderService(a.riderRepo, a.userRepo, a.orderRepo, hub)
 
-	// NotificationService is optional — app runs without FCM if credentials are missing.
 	a.notifService, initErr = service.NewNotificationService(a.notifRepo)
 	if initErr != nil {
 		log.Printf("[WARN] FCM push notifications disabled: %v", initErr)
 	}
 
 	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, hub, a.notifService)
+	a.addressService = service.NewAddressService(a.addressRepo)
 
-	// 3. Handlers — receive services
+	// 3. Handlers
 	a.authHandler = userhandler.NewAuthHandler(a.authService)
 	a.userHandler = userhandler.NewUserHandler(a.userService)
 	a.riderHandler = riderhandler.NewRiderHandler(a.riderService, a.orderService)
 	a.orderHandler = orderhandler.NewOrderHandler(a.orderService)
 	a.adminHandler = adminhandler.NewAdminHandler(a.configRepo, a.analyticsRepo, a.auditRepo)
 	a.notifHandler = userhandler.NewNotificationHandler(a.notifService)
+	a.addressHandler = userhandler.NewAddressHandler(a.addressService)
 
 	return a
 }
 
-// RegisterRoutes registers all API routes on the given Gin router.
 func (a *App) RegisterRoutes(router *gin.Engine) {
 	// ── Auth (public) ──────────────────────────────────────────────────────────
 	auth := router.Group("/api/user/auth")
@@ -123,6 +122,17 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		// FCM device token management
 		user.PUT("/device-token", a.notifHandler.RegisterDeviceToken)
 		user.DELETE("/device-token", a.notifHandler.RemoveDeviceToken)
+		// Notification history
+		user.GET("/notifications", a.notifHandler.GetNotifications)
+		user.GET("/notifications/unread-count", a.notifHandler.GetUnreadCount)
+		user.PUT("/notifications/read-all", a.notifHandler.MarkAllAsRead)
+		user.PUT("/notifications/:id/read", a.notifHandler.MarkAsRead)
+		// Address CRUD
+		user.GET("/addresses", a.addressHandler.GetAddresses)
+		user.POST("/addresses", a.addressHandler.CreateAddress)
+		user.PUT("/addresses/:id", a.addressHandler.UpdateAddress)
+		user.DELETE("/addresses/:id", a.addressHandler.DeleteAddress)
+		user.PUT("/addresses/:id/default", a.addressHandler.SetDefault)
 	}
 
 	// ── Admin (protected) ──────────────────────────────────────────────────────
@@ -156,9 +166,9 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		rider.POST("/apply-verification", a.riderHandler.ApplyVerification)
 		rider.GET("/profile", a.riderHandler.GetProfile)
 		rider.PUT("/profile", a.riderHandler.UpdateProfile)
+		rider.PUT("/status", a.riderHandler.SetOnlineStatus)
 		rider.PUT("/location", a.riderHandler.UpdateLocation)
 		rider.GET("/orders/history", a.orderHandler.GetRiderOrderHistory)
-
 		// Delivery OTP flow
 		rider.POST("/orders/:order_id/pickup", a.riderHandler.ConfirmPickup)
 		rider.POST("/orders/:order_id/generate-otp", a.riderHandler.GenerateDeliveryOTP)
@@ -167,6 +177,9 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		// Route stop management
 		rider.GET("/route", a.riderHandler.GetActiveRoute)
 		rider.PUT("/route/stops/:stop_id/arrive", a.riderHandler.ArriveAtStop)
+		// Document management
+		rider.GET("/documents", a.riderHandler.GetMyDocuments)
+		rider.PUT("/documents/:doc_id", a.riderHandler.ReuploadDocument)
 	}
 
 	// ── Orders (protected) ─────────────────────────────────────────────────────
@@ -185,16 +198,10 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 	}
 
 	// ── WebSocket ──────────────────────────────────────────────────────────────
-	// Riders and Customers connect here for real-time notifications/tracking
-	// GET /ws/connect?token=<jwt> (or ?ticket=<ticket> for browser clients)
 	router.GET("/ws/connect", ws.ServeWS(a.hub))
-	// Browser clients call this first (with a normal Authorization header,
-	// which a REST call can send) to get a ticket for the WS handshake above.
 	router.GET("/api/ws-ticket", middleware.AuthMiddleware(), ws.IssueTicketHandler)
 }
 
-// StartWorkers launches all background goroutines.
-// Must be called after New() and before the HTTP server starts.
 func (a *App) StartWorkers(ctx context.Context) {
 	a.orderService.StartTimeoutWorker(ctx)
 }

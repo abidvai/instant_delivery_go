@@ -10,6 +10,58 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// ─── Notification history ─────────────────────────────────────────────────────
+
+func (r *NotificationRepository) SaveNotification(n *domain.Notification) error {
+	return r.db.Create(n).Error
+}
+
+func (r *NotificationRepository) GetNotifications(userID string, limit, offset int) ([]domain.Notification, int64, error) {
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return nil, 0, errors.New("invalid user ID")
+	}
+	base := r.db.Model(&domain.Notification{}).Where("user_id = ?", uid)
+	var total int64
+	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var notifs []domain.Notification
+	err = base.Session(&gorm.Session{}).
+		Order("created_at DESC").
+		Limit(limit).Offset(offset).
+		Find(&notifs).Error
+	return notifs, total, err
+}
+
+func (r *NotificationRepository) MarkAsRead(notifID, userID string) error {
+	return r.db.Model(&domain.Notification{}).
+		Where("id = ? AND user_id = ?", notifID, userID).
+		Update("is_read", true).Error
+}
+
+func (r *NotificationRepository) GetUnreadCount(userID string) (int64, error) {
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return 0, errors.New("invalid user ID")
+	}
+	var count int64
+	err = r.db.Model(&domain.Notification{}).
+		Where("user_id = ? AND is_read = false", uid).
+		Count(&count).Error
+	return count, err
+}
+
+func (r *NotificationRepository) MarkAllAsRead(userID string) error {
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return errors.New("invalid user ID")
+	}
+	return r.db.Model(&domain.Notification{}).
+		Where("user_id = ? AND is_read = false", uid).
+		Update("is_read", true).Error
+}
+
 type NotificationRepository struct {
 	db *gorm.DB
 }

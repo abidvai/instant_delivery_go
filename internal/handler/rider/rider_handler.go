@@ -307,3 +307,62 @@ func (h *RiderHandler) DropOrder(c *gin.Context) {
 
 	response.Success(c, http.StatusOK, "Order dropped. It is now available for other riders.", nil)
 }
+
+// SetOnlineStatus lets a rider toggle their availability.
+// PUT /api/rider/status
+func (h *RiderHandler) SetOnlineStatus(c *gin.Context) {
+	userID, _ := c.Get("user_id")
+	var req struct {
+		IsOnline bool `json:"is_online"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+	if err := h.riderService.SetOnlineStatus(userID.(string), req.IsOnline); err != nil {
+		status := http.StatusInternalServerError
+		if err.Error() == "only verified riders can go online" {
+			status = http.StatusForbidden
+		}
+		response.Error(c, status, err.Error(), nil)
+		return
+	}
+	msg := "You are now offline"
+	if req.IsOnline {
+		msg = "You are now online and will receive orders"
+	}
+	response.Success(c, http.StatusOK, msg, nil)
+}
+
+// GetMyDocuments returns the rider's submitted documents with their review statuses.
+// GET /api/rider/documents
+func (h *RiderHandler) GetMyDocuments(c *gin.Context) {
+	userID, _ := c.Get("user_id")
+	docs, err := h.riderService.GetMyDocuments(userID.(string))
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to fetch documents", nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Documents fetched", docs)
+}
+
+// ReuploadDocument lets a rider re-submit a rejected document.
+// PUT /api/rider/documents/:doc_id
+func (h *RiderHandler) ReuploadDocument(c *gin.Context) {
+	userID, _ := c.Get("user_id")
+	docID := c.Param("doc_id")
+	var req domain.ReuploadDocumentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+	if err := h.riderService.ReuploadDocument(userID.(string), docID, &req); err != nil {
+		status := http.StatusBadRequest
+		if err.Error() == "document not found" {
+			status = http.StatusNotFound
+		}
+		response.Error(c, status, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Document re-uploaded and pending admin review", nil)
+}

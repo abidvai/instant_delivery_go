@@ -1,6 +1,7 @@
 package order
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -70,7 +71,13 @@ func (h *OrderHandler) ClaimOrder(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, http.StatusOK, "Order claimed successfully! Head to the pickup location.", nil)
+	// Return order detail so rider immediately knows pickup coordinates.
+	detail, err := h.orderService.GetOrderDetail(riderUserID.(string), orderID)
+	if err != nil {
+		response.Success(c, http.StatusOK, "Order claimed successfully! Head to the pickup location.", nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Order claimed successfully! Head to the pickup location.", detail)
 }
 
 // RejectOrderOffer — called by a rider to decline an order that was directly
@@ -290,7 +297,8 @@ func (h *OrderHandler) CancelOrder(c *gin.Context) {
 		return
 	}
 
-	if err := h.orderService.CancelOrder(customerUserID.(string), orderID); err != nil {
+	cancelFee, err := h.orderService.CancelOrder(customerUserID.(string), orderID)
+	if err != nil {
 		status := http.StatusBadRequest
 		errMsg := err.Error()
 		switch errMsg {
@@ -303,7 +311,12 @@ func (h *OrderHandler) CancelOrder(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, http.StatusOK, "Order cancelled successfully", nil)
+	data := map[string]interface{}{"cancel_fee": cancelFee}
+	msg := "Order cancelled successfully"
+	if cancelFee > 0 {
+		msg = fmt.Sprintf("Order cancelled. A cancellation fee of %.0f BDT has been applied.", cancelFee)
+	}
+	response.Success(c, http.StatusOK, msg, data)
 }
 
 // GetOrderEvents returns the lifecycle event timeline for an order.

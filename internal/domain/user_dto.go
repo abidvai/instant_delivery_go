@@ -1,25 +1,25 @@
 package domain
 
-type AddressDTO struct {
+type UpdateProfileRequest struct {
+	Name         string `json:"name" binding:"required"`
+	ProfilePhoto string `json:"profile_photo"`
+}
+
+// AddressRequest is used for both creating and updating addresses.
+type AddressRequest struct {
 	Label       string  `json:"label"`
 	AddressLine string  `json:"address_line" binding:"required"`
 	Area        string  `json:"area"`
 	City        string  `json:"city"`
-	Latitude    float64 `json:"latitude"`
-	Longitude   float64 `json:"longitude"`
+	Latitude    float64 `json:"latitude" binding:"required"`
+	Longitude   float64 `json:"longitude" binding:"required"`
 	IsDefault   bool    `json:"is_default"`
 }
 
-type DocumentDTO struct {
-	Type    string `json:"type" binding:"required"`
-	FileURL string `json:"file_url" binding:"required"`
-}
-
-type UpdateProfileRequest struct {
-	Name         string        `json:"name" binding:"required"`
-	ProfilePhoto string        `json:"profile_photo"`
-	Addresses    []AddressDTO  `json:"addresses"`
-	Documents    []DocumentDTO `json:"documents"`
+// ReuploadDocumentRequest lets a rider update a rejected document.
+type ReuploadDocumentRequest struct {
+	FileURL        string `json:"file_url" binding:"required"`
+	DocumentNumber string `json:"document_number"`
 }
 
 type DocumentReviewRequest struct {

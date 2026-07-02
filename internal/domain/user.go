@@ -9,10 +9,9 @@ import (
 type Role string
 
 const (
-	RoleCustomer  Role = "customer"
-	RoleRider     Role = "rider"
-	RoleShopOwner Role = "shop_owner"
-	RoleAdmin     Role = "admin"
+	RoleCustomer Role = "customer"
+	RoleRider    Role = "rider"
+	RoleAdmin    Role = "admin"
 )
 
 type User struct {

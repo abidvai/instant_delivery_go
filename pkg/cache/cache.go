@@ -3,6 +3,8 @@ package cache
 import (
 	"context"
 	"encoding/json"
+	"log"
+	"strings"
 	"time"
 
 	sharedredis "instant_delivery_go/pkg/redis"
@@ -13,12 +15,15 @@ import (
 func Get[T any](key string) (*T, bool) {
 	val, err := sharedredis.Client.Get(context.Background(), key).Result()
 	if err != nil {
+		log.Printf("[CACHE MISS] %s", key)
 		return nil, false
 	}
 	var out T
 	if err := json.Unmarshal([]byte(val), &out); err != nil {
+		log.Printf("[CACHE MISS] %s (unmarshal error: %v)", key, err)
 		return nil, false
 	}
+	log.Printf("[CACHE HIT]  %s", key)
 	return &out, true
 }
 
@@ -30,6 +35,7 @@ func Set(key string, value any, ttl time.Duration) {
 		return
 	}
 	sharedredis.Client.Set(context.Background(), key, b, ttl)
+	log.Printf("[CACHE SET]  %s (ttl=%s)", key, ttl)
 }
 
 // Delete removes one or more keys. Safe to call even if keys don't exist.
@@ -38,4 +44,5 @@ func Delete(keys ...string) {
 		return
 	}
 	sharedredis.Client.Del(context.Background(), keys...)
+	log.Printf("[CACHE DEL]  %s", strings.Join(keys, ", "))
 }

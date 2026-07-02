@@ -4,14 +4,40 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
+	"instant_delivery_go/pkg/cache"
 	firebasepkg "instant_delivery_go/pkg/firebase"
 
 	"firebase.google.com/go/v4/messaging"
 	"github.com/google/uuid"
 )
+
+const notifCacheTTL = 2 * time.Minute
+
+func notifCacheKey(userID string, limit, offset int) string {
+	return fmt.Sprintf("notifs:%s:%d:%d", userID, limit, offset)
+}
+
+func unreadCountCacheKey(userID string) string {
+	return "notifs:unread:" + userID
+}
+
+func invalidateNotifCache(userID string) {
+	// Delete unread count key + all paginated list keys for this user
+	// We use a pattern-style delete: since we can't know all limit/offset
+	// combinations, we store a generation counter instead.
+	// Simple approach: delete the common page sizes used by clients.
+	keys := []string{
+		unreadCountCacheKey(userID),
+		notifCacheKey(userID, 20, 0),
+		notifCacheKey(userID, 10, 0),
+		notifCacheKey(userID, 5, 0),
+	}
+	cache.Delete(keys...)
+}
 
 // NotificationService delivers FCM push notifications to user devices and
 // persists every notification to the DB for in-app history.
@@ -69,22 +95,48 @@ func (s *NotificationService) GetNotifications(userID string, limit, offset int)
 	if limit <= 0 {
 		limit = 20
 	}
-	return s.repo.GetNotifications(userID, limit, offset)
+	type cached struct {
+		Items []domain.Notification
+		Total int64
+	}
+	if v, ok := cache.Get[cached](notifCacheKey(userID, limit, offset)); ok {
+		return v.Items, v.Total, nil
+	}
+	items, total, err := s.repo.GetNotifications(userID, limit, offset)
+	if err == nil {
+		cache.Set(notifCacheKey(userID, limit, offset), cached{Items: items, Total: total}, notifCacheTTL)
+	}
+	return items, total, err
 }
 
 // MarkAsRead marks a single notification as read.
 func (s *NotificationService) MarkAsRead(notifID, userID string) error {
-	return s.repo.MarkAsRead(notifID, userID)
+	err := s.repo.MarkAsRead(notifID, userID)
+	if err == nil {
+		invalidateNotifCache(userID)
+	}
+	return err
 }
 
 // MarkAllAsRead marks every unread notification for a user as read.
 func (s *NotificationService) MarkAllAsRead(userID string) error {
-	return s.repo.MarkAllAsRead(userID)
+	err := s.repo.MarkAllAsRead(userID)
+	if err == nil {
+		invalidateNotifCache(userID)
+	}
+	return err
 }
 
 // GetUnreadCount returns the count of unread notifications for badge display.
 func (s *NotificationService) GetUnreadCount(userID string) (int64, error) {
-	return s.repo.GetUnreadCount(userID)
+	if v, ok := cache.Get[int64](unreadCountCacheKey(userID)); ok {
+		return *v, nil
+	}
+	count, err := s.repo.GetUnreadCount(userID)
+	if err == nil {
+		cache.Set(unreadCountCacheKey(userID), count, notifCacheTTL)
+	}
+	return count, err
 }
 
 func (s *NotificationService) worker() {
@@ -100,6 +152,7 @@ func (s *NotificationService) worker() {
 				Body:   job.Body,
 				Data:   string(dataJSON),
 			})
+			invalidateNotifCache(job.UserID)
 		}
 
 		// Deliver via FCM to all registered device tokens

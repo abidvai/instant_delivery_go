@@ -1,10 +1,17 @@
 package repository
 
 import (
+	"crypto/md5"
+	"fmt"
+	"time"
+
 	"instant_delivery_go/internal/domain"
+	"instant_delivery_go/pkg/cache"
 
 	"gorm.io/gorm"
 )
+
+const auditLogCacheTTL = 30 * time.Second
 
 type AuditLogRepository struct {
 	db *gorm.DB
@@ -25,6 +32,15 @@ func (r *AuditLogRepository) Create(log *domain.AdminAuditLog) error {
 // (newest first) plus the total matching count. Any filter left empty is
 // not applied.
 func (r *AuditLogRepository) GetLogs(adminID, action, targetType, targetID string, limit, offset int) ([]domain.AdminAuditLog, int64, error) {
+	cacheKey := fmt.Sprintf("audit-logs:%x", md5.Sum([]byte(fmt.Sprintf("%s:%s:%s:%s:%d:%d", adminID, action, targetType, targetID, limit, offset))))
+	type cached struct {
+		Logs  []domain.AdminAuditLog
+		Total int64
+	}
+	if v, ok := cache.Get[cached](cacheKey); ok {
+		return v.Logs, v.Total, nil
+	}
+
 	base := r.db.Model(&domain.AdminAuditLog{})
 	if adminID != "" {
 		base = base.Where("admin_id = ?", adminID)
@@ -56,5 +72,6 @@ func (r *AuditLogRepository) GetLogs(adminID, action, targetType, targetID strin
 	if err := query.Find(&logs).Error; err != nil {
 		return nil, 0, err
 	}
+	cache.Set(cacheKey, cached{Logs: logs, Total: total}, auditLogCacheTTL)
 	return logs, total, nil
 }

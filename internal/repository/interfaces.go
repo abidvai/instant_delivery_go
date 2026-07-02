@@ -106,6 +106,7 @@ type OrderRepo interface {
 // ConfigRepo defines admin-configurable key-value settings.
 type ConfigRepo interface {
 	GetConfig(key string) (string, error)
+	GetAllConfigs(keys []string) (map[string]string, error)
 	SetConfig(key, value string) error
 	SeedDefaults() error
 }

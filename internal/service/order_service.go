@@ -13,6 +13,7 @@ import (
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
 	ws "instant_delivery_go/internal/websocket"
+	"instant_delivery_go/pkg/cache"
 	"instant_delivery_go/pkg/otp"
 	sharedredis "instant_delivery_go/pkg/redis"
 	"instant_delivery_go/pkg/sms"
@@ -20,6 +21,36 @@ import (
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
 )
+
+const orderHistoryCacheTTL = 2 * time.Minute
+
+func customerHistoryCacheKey(userID, status string, limit, offset int) string {
+	return fmt.Sprintf("order-history:customer:%s:%s:%d:%d", userID, status, limit, offset)
+}
+
+func riderHistoryCacheKey(userID, status string, limit, offset int) string {
+	return fmt.Sprintf("order-history:rider:%s:%s:%d:%d", userID, status, limit, offset)
+}
+
+func invalidateCustomerHistory(userID string) {
+	cache.Delete(
+		customerHistoryCacheKey(userID, "active", 10, 0),
+		customerHistoryCacheKey(userID, "completed", 10, 0),
+		customerHistoryCacheKey(userID, "", 10, 0),
+		customerHistoryCacheKey(userID, "active", 20, 0),
+		customerHistoryCacheKey(userID, "completed", 20, 0),
+	)
+}
+
+func invalidateRiderHistory(userID string) {
+	cache.Delete(
+		riderHistoryCacheKey(userID, "active", 10, 0),
+		riderHistoryCacheKey(userID, "completed", 10, 0),
+		riderHistoryCacheKey(userID, "", 10, 0),
+		riderHistoryCacheKey(userID, "active", 20, 0),
+		riderHistoryCacheKey(userID, "completed", 20, 0),
+	)
+}
 
 // offerTimeoutDuration is how long a batch-matched rider has to claim or
 // reject a directly-offered order before it falls back to the open marketplace.
@@ -120,6 +151,7 @@ func (s *OrderService) CreateOrder(customerID string, req *domain.CreateOrderReq
 	}
 
 	s.dispatchNewOrder(order)
+	invalidateCustomerHistory(customerID)
 	return order, nil
 }
 
@@ -241,6 +273,8 @@ func (s *OrderService) ClaimOrder(riderUserID string, orderID string) error {
 	s.upsertRouteStops(rider.ID, order)
 
 	s.broadcastOrderClaimed(orderID)
+	invalidateCustomerHistory(order.CustomerID.String())
+	invalidateRiderHistory(riderUserID)
 	return nil
 }
 
@@ -379,6 +413,8 @@ func (s *OrderService) ConfirmPickup(riderUserID string, orderID string) error {
 	})
 	s.notifService.Send(order.CustomerID.String(), "Order Picked Up", "Your rider has picked up your parcel and is on the way.",
 		map[string]string{"type": "ORDER_PICKED_UP", "order_id": orderID})
+	invalidateCustomerHistory(order.CustomerID.String())
+	invalidateRiderHistory(riderUserID)
 	return nil
 }
 
@@ -500,6 +536,8 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 	})
 	s.notifService.Send(order.CustomerID.String(), "Order Delivered!", "Your parcel has been delivered successfully.",
 		map[string]string{"type": "ORDER_DELIVERED", "order_id": orderID})
+	invalidateCustomerHistory(order.CustomerID.String())
+	invalidateRiderHistory(riderUserID)
 	return nil
 }
 
@@ -1046,6 +1084,7 @@ func (s *OrderService) RateRider(customerUserID string, orderID string, req *dom
 		}
 	}
 
+	invalidateCustomerHistory(customerUserID)
 	return nil
 }
 
@@ -1146,6 +1185,15 @@ func (s *OrderService) GetRiderLocation(customerUserID string, orderID string) (
 }
 
 func (s *OrderService) GetCustomerOrderHistory(customerUserID string, statusFilter string, limit, offset int) ([]domain.OrderHistoryItemDTO, int64, error) {
+	type cached struct {
+		Items []domain.OrderHistoryItemDTO
+		Total int64
+	}
+	ckey := customerHistoryCacheKey(customerUserID, statusFilter, limit, offset)
+	if v, ok := cache.Get[cached](ckey); ok {
+		return v.Items, v.Total, nil
+	}
+
 	custUUID, err := uuid.Parse(customerUserID)
 	if err != nil {
 		return nil, 0, errors.New("invalid customer ID")
@@ -1212,10 +1260,20 @@ func (s *OrderService) GetCustomerOrderHistory(customerUserID string, statusFilt
 		dtoList = append(dtoList, item)
 	}
 
+	cache.Set(ckey, cached{Items: dtoList, Total: total}, orderHistoryCacheTTL)
 	return dtoList, total, nil
 }
 
 func (s *OrderService) GetRiderOrderHistory(riderUserID string, statusFilter string, limit, offset int) ([]domain.OrderHistoryItemDTO, int64, error) {
+	type cached struct {
+		Items []domain.OrderHistoryItemDTO
+		Total int64
+	}
+	ckey := riderHistoryCacheKey(riderUserID, statusFilter, limit, offset)
+	if v, ok := cache.Get[cached](ckey); ok {
+		return v.Items, v.Total, nil
+	}
+
 	riderUUID, err := uuid.Parse(riderUserID)
 	if err != nil {
 		return nil, 0, errors.New("invalid rider ID")
@@ -1281,6 +1339,7 @@ func (s *OrderService) GetRiderOrderHistory(riderUserID string, statusFilter str
 		dtoList = append(dtoList, item)
 	}
 
+	cache.Set(ckey, cached{Items: dtoList, Total: total}, orderHistoryCacheTTL)
 	return dtoList, total, nil
 }
 
@@ -1382,6 +1441,10 @@ func (s *OrderService) CancelOrder(customerID string, orderID string) (cancelFee
 	})
 
 	s.broadcastOrderCancelled(orderID)
+	invalidateCustomerHistory(customerID)
+	if riderUserID != "" {
+		invalidateRiderHistory(riderUserID)
+	}
 	return cancelFee, nil
 }
 
@@ -1439,6 +1502,8 @@ func (s *OrderService) DropOrder(riderUserID string, orderID string) error {
 
 	// Re-dispatch the order so it can be batch-offered or re-broadcast
 	s.dispatchNewOrder(order)
+	invalidateCustomerHistory(order.CustomerID.String())
+	invalidateRiderHistory(riderUserID)
 	return nil
 }
 
@@ -1549,6 +1614,7 @@ func (s *OrderService) expireStaleOrders() {
 		})
 		s.notifService.Send(order.CustomerID.String(), "Order Expired", "No rider was available nearby. Please try again.",
 			map[string]string{"type": "ORDER_EXPIRED", "order_id": order.ID.String()})
+		invalidateCustomerHistory(order.CustomerID.String())
 		fmt.Printf("[INFO] Order %s expired (no claim in %d min)\n", order.ID, orderTimeoutMinutes)
 	}
 }

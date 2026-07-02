@@ -25,6 +25,25 @@ func NewConfigRepository(db *gorm.DB) *ConfigRepository {
 	return &ConfigRepository{db: db}
 }
 
+// GetAllConfigs returns all config key-value pairs as a map.
+func (r *ConfigRepository) GetAllConfigs(keys []string) (map[string]string, error) {
+	const cacheKey = "configs:all"
+	if v, ok := cache.Get[map[string]string](cacheKey); ok {
+		return *v, nil
+	}
+	result := make(map[string]string)
+	for _, key := range keys {
+		var cfg domain.SystemConfig
+		err := r.db.Where("key = ?", key).First(&cfg).Error
+		if err != nil && err != gorm.ErrRecordNotFound {
+			return nil, err
+		}
+		result[key] = cfg.Value
+	}
+	cache.Set(cacheKey, result, configCacheTTL)
+	return result, nil
+}
+
 // GetConfig returns the string value for a given config key.
 // Returns empty string if key not found.
 func (r *ConfigRepository) GetConfig(key string) (string, error) {
@@ -51,7 +70,7 @@ func (r *ConfigRepository) SetConfig(key, value string) error {
 		DoUpdates: clause.AssignmentColumns([]string{"value"}),
 	}).Create(&cfg).Error
 	if err == nil {
-		cache.Delete(configCacheKey(key))
+		cache.Delete(configCacheKey(key), "configs:all")
 	}
 	return err
 }

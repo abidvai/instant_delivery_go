@@ -2,10 +2,16 @@ package repository
 
 import (
 	"errors"
+	"time"
+
 	"instant_delivery_go/internal/domain"
+	"instant_delivery_go/pkg/cache"
 
 	"gorm.io/gorm"
 )
+
+const pendingRidersCacheTTL = 30 * time.Second
+const pendingRidersCacheKey = "riders:pending"
 
 type UserRepository struct {
 	db *gorm.DB
@@ -56,7 +62,11 @@ func (r *UserRepository) GetUserProfile(id string) (*domain.User, error) {
 }
 
 func (r *UserRepository) UpdateUser(user *domain.User) error {
-	return r.db.Save(user).Error
+	err := r.db.Save(user).Error
+	if err == nil && string(user.Role) == string(domain.RoleRider) {
+		cache.Delete(pendingRidersCacheKey)
+	}
+	return err
 }
 
 func (r *UserRepository) ReplaceAddresses(user *domain.User, addresses []domain.Address) error {
@@ -87,8 +97,14 @@ func (r *UserRepository) CreateRiderDocument(doc *domain.RiderDocument) error {
 }
 
 func (r *UserRepository) GetPendingRiders() ([]domain.User, error) {
+	if v, ok := cache.Get[[]domain.User](pendingRidersCacheKey); ok {
+		return *v, nil
+	}
 	var riders []domain.User
 	err := r.db.Preload("Documents").Where("role = ? AND verification_status = ?", domain.RoleRider, "pending").Find(&riders).Error
+	if err == nil {
+		cache.Set(pendingRidersCacheKey, riders, pendingRidersCacheTTL)
+	}
 	return riders, err
 }
 
@@ -105,7 +121,11 @@ func (r *UserRepository) GetRiderDocument(docID string) (*domain.RiderDocument, 
 }
 
 func (r *UserRepository) UpdateRiderDocument(doc *domain.RiderDocument) error {
-	return r.db.Save(doc).Error
+	err := r.db.Save(doc).Error
+	if err == nil {
+		cache.Delete(pendingRidersCacheKey)
+	}
+	return err
 }
 
 func (r *UserRepository) GetRiderDocumentsByUserID(userID string) ([]domain.RiderDocument, error) {

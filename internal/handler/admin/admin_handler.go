@@ -63,14 +63,10 @@ func (h *AdminHandler) GetConfigs(c *gin.Context) {
 		domain.ConfigPerKmRateBDT,
 	}
 
-	result := make(map[string]string)
-	for _, key := range keys {
-		val, err := h.configRepo.GetConfig(key)
-		if err != nil {
-			response.Error(c, http.StatusInternalServerError, "Failed to fetch config: "+key, err.Error())
-			return
-		}
-		result[key] = val
+	result, err := h.configRepo.GetAllConfigs(keys)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to fetch configs", err.Error())
+		return
 	}
 
 	response.Success(c, http.StatusOK, "System configs fetched", result)

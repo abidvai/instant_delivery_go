@@ -94,7 +94,7 @@ var ErrMaxConcurrentOrders = errors.New("max concurrent orders reached")
 // rider, so the maxActiveOrders check below is race-free even if the rider fires
 // two claim requests at once (e.g. from two devices).
 func (r *OrderRepository) ClaimOrderAtomic(orderID string, riderID uuid.UUID, maxActiveOrders int) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
+	err := r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?)::bigint)", riderID.String()).Error; err != nil {
 			return err
 		}
@@ -139,6 +139,10 @@ func (r *OrderRepository) ClaimOrderAtomic(orderID string, riderID uuid.UUID, ma
 
 		return nil
 	})
+	if err == nil {
+		cache.Delete(orderCacheKey(orderID), orderClaimCacheKey(orderID))
+	}
+	return err
 }
 
 // GetOrderClaimByRiderAndOrder verifies that a specific rider owns the active claim.

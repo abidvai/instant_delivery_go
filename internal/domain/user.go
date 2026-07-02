@@ -31,8 +31,8 @@ type User struct {
 	CreatedAt          time.Time      `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt          time.Time      `gorm:"autoUpdateTime" json:"updated_at"`
 
-	Addresses []Address      `gorm:"foreignKey:UserID" json:"addresses"`
-	Documents []RiderDocument `gorm:"foreignKey:UserID" json:"documents"`
+	Addresses []Address       `gorm:"foreignKey:UserID" json:"addresses,omitempty"`
+	Documents []RiderDocument `gorm:"foreignKey:UserID" json:"documents,omitempty"`
 }
 
 type Address struct {
@@ -49,7 +49,7 @@ type Address struct {
 	// UserRepository.ReplaceAddresses). `->` (read-only) + pointer: GORM must
 	// never write this via a normal Create/Save with the Go zero value — an
 	// empty string isn't valid geometry and Postgres rejects the insert.
-	Location    *string   `gorm:"->;type:geometry(POINT,4326)" json:"location,omitempty"`
+	Location    *string   `gorm:"->;type:geometry(POINT,4326)" json:"-"`
 	IsDefault   bool      `gorm:"default:false" json:"is_default"`
 	CreatedAt   time.Time `gorm:"autoCreateTime" json:"created_at"`
 

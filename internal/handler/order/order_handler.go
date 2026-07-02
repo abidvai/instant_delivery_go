@@ -232,13 +232,18 @@ func (h *OrderHandler) GetCustomerOrderHistory(c *gin.Context) {
 		offset = 0
 	}
 
-	history, err := h.orderService.GetCustomerOrderHistory(customerUserID.(string), statusFilter, limit, offset)
+	history, total, err := h.orderService.GetCustomerOrderHistory(customerUserID.(string), statusFilter, limit, offset)
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
 		return
 	}
 
-	response.Success(c, http.StatusOK, "Customer order history fetched successfully", history)
+	response.Success(c, http.StatusOK, "Customer order history fetched successfully", gin.H{
+		"orders": history,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
 }
 
 // GetRiderOrderHistory retrieves the order history of the authenticated rider.
@@ -269,7 +274,7 @@ func (h *OrderHandler) GetRiderOrderHistory(c *gin.Context) {
 		offset = 0
 	}
 
-	history, err := h.orderService.GetRiderOrderHistory(riderUserID.(string), statusFilter, limit, offset)
+	history, total, err := h.orderService.GetRiderOrderHistory(riderUserID.(string), statusFilter, limit, offset)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if err.Error() == "rider profile not found" {
@@ -279,7 +284,12 @@ func (h *OrderHandler) GetRiderOrderHistory(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, http.StatusOK, "Rider order history fetched successfully", history)
+	response.Success(c, http.StatusOK, "Rider order history fetched successfully", gin.H{
+		"orders": history,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
 }
 
 // CancelOrder allows a customer to cancel their own OPEN order.

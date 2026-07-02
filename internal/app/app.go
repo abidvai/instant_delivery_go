@@ -3,10 +3,12 @@ package app
 import (
 	"context"
 	"log"
+	"os"
 	"time"
 
 	adminhandler "instant_delivery_go/internal/handler/admin"
 	orderhandler "instant_delivery_go/internal/handler/order"
+	paymenthandler "instant_delivery_go/internal/handler/payment"
 	riderhandler "instant_delivery_go/internal/handler/rider"
 	userhandler "instant_delivery_go/internal/handler/user"
 	"instant_delivery_go/internal/repository"
@@ -14,6 +16,7 @@ import (
 	ws "instant_delivery_go/internal/websocket"
 	firebasepkg "instant_delivery_go/pkg/firebase"
 	"instant_delivery_go/pkg/middleware"
+	"instant_delivery_go/pkg/sslcommerz"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -33,6 +36,7 @@ type App struct {
 	auditRepo     repository.AuditLogRepo
 	notifRepo     repository.NotificationRepo
 	addressRepo   repository.AddressRepo
+	paymentRepo   repository.PaymentRepo
 
 	// Services
 	authService    *service.AuthService
@@ -41,6 +45,7 @@ type App struct {
 	orderService   *service.OrderService
 	notifService   *service.NotificationService
 	addressService *service.AddressService
+	paymentService *service.PaymentService
 
 	// Handlers
 	authHandler    *userhandler.AuthHandler
@@ -50,6 +55,7 @@ type App struct {
 	adminHandler   *adminhandler.AdminHandler
 	notifHandler   *userhandler.NotificationHandler
 	addressHandler *userhandler.AddressHandler
+	paymentHandler *paymenthandler.PaymentHandler
 }
 
 func New(db *gorm.DB, hub *ws.Hub) *App {
@@ -65,6 +71,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.auditRepo = repository.NewAuditLogRepository(db)
 	a.notifRepo = repository.NewNotificationRepository(db)
 	a.addressRepo = repository.NewAddressRepository(db)
+	a.paymentRepo = repository.NewPaymentRepository(db)
 
 	_ = a.configRepo.SeedDefaults()
 
@@ -87,6 +94,14 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, hub, a.notifService)
 	a.addressService = service.NewAddressService(a.addressRepo)
 
+	sslClient := sslcommerz.NewClient(
+		os.Getenv("SSLCOMMERZ_STORE_ID"),
+		os.Getenv("SSLCOMMERZ_STORE_PASS"),
+		os.Getenv("SSLCOMMERZ_SANDBOX") != "false",
+	)
+	appBaseURL := os.Getenv("APP_BASE_URL")
+	a.paymentService = service.NewPaymentService(a.paymentRepo, a.orderRepo, a.userRepo, sslClient, appBaseURL)
+
 	// 3. Handlers
 	a.authHandler = userhandler.NewAuthHandler(a.authService)
 	a.userHandler = userhandler.NewUserHandler(a.userService)
@@ -95,6 +110,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.adminHandler = adminhandler.NewAdminHandler(a.configRepo, a.analyticsRepo, a.auditRepo)
 	a.notifHandler = userhandler.NewNotificationHandler(a.notifService)
 	a.addressHandler = userhandler.NewAddressHandler(a.addressService)
+	a.paymentHandler = paymenthandler.NewPaymentHandler(a.paymentService)
 
 	return a
 }
@@ -195,6 +211,20 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		orders.GET("/:order_id", a.orderHandler.GetOrder)
 		orders.GET("/:order_id/rider-location", a.orderHandler.GetRiderLocation)
 		orders.GET("/:order_id/events", a.orderHandler.GetOrderEvents)
+	}
+
+	// ── Payments ──────────────────────────────────────────────────────────────
+	// Initiate + status (auth required)
+	orders.POST("/:order_id/pay", a.paymentHandler.InitiatePayment)
+	orders.GET("/:order_id/payment", a.paymentHandler.GetPaymentStatus)
+
+	// SSLCommerz callbacks (public — called by SSLCommerz servers)
+	payments := router.Group("/api/payments")
+	{
+		payments.POST("/ipn", a.paymentHandler.IPN)
+		payments.POST("/success", a.paymentHandler.Success)
+		payments.POST("/fail", a.paymentHandler.Fail)
+		payments.POST("/cancel", a.paymentHandler.Cancel)
 	}
 
 	// ── WebSocket ──────────────────────────────────────────────────────────────

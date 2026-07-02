@@ -68,7 +68,9 @@ type OrderRepo interface {
 	// assigned rider's current lat/lng on a single active order.
 	GetActiveRiderLocation(customerUserID uuid.UUID, orderID string) (lat, lng float64, lastActiveAt time.Time, found bool, err error)
 	GetCustomerOrderHistory(customerID uuid.UUID, statuses []string, limit, offset int) ([]domain.Order, error)
+	CountCustomerOrders(customerID uuid.UUID, statuses []string) (int64, error)
 	GetRiderOrderHistory(riderID uuid.UUID, statuses []string, limit, offset int) ([]domain.Order, error)
+	CountRiderOrders(riderID uuid.UUID, statuses []string) (int64, error)
 	// GetActiveOrderCount returns how many CLAIMED/PICKED_UP orders the rider currently has.
 	GetActiveOrderCount(riderID uuid.UUID) (int, error)
 	// GetOrderEvents returns all lifecycle events for an order, oldest first.
@@ -141,6 +143,14 @@ type AddressRepo interface {
 	UpdateAddress(address *domain.Address) error
 	DeleteAddress(id, userID string) error
 	ClearDefault(userID string) error
+}
+
+// PaymentRepo manages digital payment records.
+type PaymentRepo interface {
+	Create(p *domain.Payment) error
+	GetByOrderID(orderID uuid.UUID) (*domain.Payment, error)
+	GetByGatewayTranID(tranID string) (*domain.Payment, error)
+	Update(p *domain.Payment) error
 }
 
 // RouteRepo defines DB operations for Route and RouteStop lifecycle.

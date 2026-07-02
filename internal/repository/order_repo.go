@@ -288,6 +288,27 @@ func (r *OrderRepository) GetRiderOrderHistory(riderID uuid.UUID, statuses []str
 	return orders, err
 }
 
+func (r *OrderRepository) CountCustomerOrders(customerID uuid.UUID, statuses []string) (int64, error) {
+	var count int64
+	query := r.db.Model(&domain.Order{}).Where("customer_id = ?", customerID)
+	if len(statuses) > 0 {
+		query = query.Where("status IN ?", statuses)
+	}
+	err := query.Count(&count).Error
+	return count, err
+}
+
+func (r *OrderRepository) CountRiderOrders(riderID uuid.UUID, statuses []string) (int64, error) {
+	var count int64
+	query := r.db.Model(&domain.Order{}).
+		Where("id IN (SELECT order_id FROM order_claims WHERE rider_id = ?)", riderID)
+	if len(statuses) > 0 {
+		query = query.Where("status IN ?", statuses)
+	}
+	err := query.Count(&count).Error
+	return count, err
+}
+
 // activeOrderStatuses are the order statuses that count as "in progress" for a rider.
 var activeOrderStatuses = []string{"CLAIMED", "PICKED_UP"}
 

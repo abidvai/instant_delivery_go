@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"instant_delivery_go/internal/service"
+	"instant_delivery_go/pkg/response"
 
 	"github.com/gin-gonic/gin"
 )
@@ -28,14 +29,14 @@ func (h *NotificationHandler) RegisterDeviceToken(c *gin.Context) {
 	userID, _ := c.Get("user_id")
 	var req registerTokenRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
 		return
 	}
 	if err := h.notifService.RegisterToken(userID.(string), req.Token, req.Platform); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to register device token"})
+		response.Error(c, http.StatusInternalServerError, "Failed to register device token", nil)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "device token registered"})
+	response.Success(c, http.StatusOK, "Device token registered", nil)
 }
 
 // RemoveDeviceToken deletes an FCM token (call on logout or token refresh).
@@ -45,14 +46,14 @@ func (h *NotificationHandler) RemoveDeviceToken(c *gin.Context) {
 		Token string `json:"token" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
 		return
 	}
 	if err := h.notifService.RemoveToken(req.Token); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to remove device token"})
+		response.Error(c, http.StatusInternalServerError, "Failed to remove device token", nil)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "device token removed"})
+	response.Success(c, http.StatusOK, "Device token removed", nil)
 }
 
 // GetNotifications returns the user's notification history (paginated).
@@ -73,10 +74,10 @@ func (h *NotificationHandler) GetNotifications(c *gin.Context) {
 	}
 	notifs, total, err := h.notifService.GetNotifications(userID.(string), limit, offset)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch notifications"})
+		response.Error(c, http.StatusInternalServerError, "Failed to fetch notifications", nil)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
+	response.Success(c, http.StatusOK, "Notifications fetched successfully", gin.H{
 		"notifications": notifs,
 		"total":         total,
 		"limit":         limit,
@@ -90,10 +91,10 @@ func (h *NotificationHandler) MarkAsRead(c *gin.Context) {
 	userID, _ := c.Get("user_id")
 	notifID := c.Param("id")
 	if err := h.notifService.MarkAsRead(notifID, userID.(string)); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to mark as read"})
+		response.Error(c, http.StatusInternalServerError, "Failed to mark as read", nil)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "marked as read"})
+	response.Success(c, http.StatusOK, "Notification marked as read", nil)
 }
 
 // MarkAllAsRead marks all notifications as read.
@@ -101,10 +102,10 @@ func (h *NotificationHandler) MarkAsRead(c *gin.Context) {
 func (h *NotificationHandler) MarkAllAsRead(c *gin.Context) {
 	userID, _ := c.Get("user_id")
 	if err := h.notifService.MarkAllAsRead(userID.(string)); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to mark all as read"})
+		response.Error(c, http.StatusInternalServerError, "Failed to mark all as read", nil)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "all notifications marked as read"})
+	response.Success(c, http.StatusOK, "All notifications marked as read", nil)
 }
 
 // GetUnreadCount returns the unread notification count for badge display.
@@ -113,8 +114,8 @@ func (h *NotificationHandler) GetUnreadCount(c *gin.Context) {
 	userID, _ := c.Get("user_id")
 	count, err := h.notifService.GetUnreadCount(userID.(string))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get count"})
+		response.Error(c, http.StatusInternalServerError, "Failed to get unread count", nil)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"unread_count": count})
+	response.Success(c, http.StatusOK, "Unread count fetched", gin.H{"unread_count": count})
 }

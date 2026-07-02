@@ -17,4 +17,6 @@ const (
 	ConfigCancelWindowMinutes  = "cancel_window_minutes"
 	ConfigCancelFeeBDT         = "cancel_fee_bdt"
 	ConfigMaxCancelsPerWeek    = "max_cancels_per_week"
+	ConfigBaseFareBDT          = "base_fare_bdt"
+	ConfigPerKmRateBDT         = "per_km_rate_bdt"
 )

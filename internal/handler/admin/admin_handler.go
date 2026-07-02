@@ -59,6 +59,8 @@ func (h *AdminHandler) GetConfigs(c *gin.Context) {
 		domain.ConfigCancelWindowMinutes,
 		domain.ConfigCancelFeeBDT,
 		domain.ConfigMaxCancelsPerWeek,
+		domain.ConfigBaseFareBDT,
+		domain.ConfigPerKmRateBDT,
 	}
 
 	result := make(map[string]string)
@@ -91,11 +93,13 @@ func (h *AdminHandler) UpdateConfig(c *gin.Context) {
 
 	// Only allow known keys to be updated
 	allowedKeys := map[string]bool{
-		domain.ConfigMaxConcurrentOrders: true,
+		domain.ConfigMaxConcurrentOrders:  true,
 		domain.ConfigRouteProximityMeters: true,
 		domain.ConfigCancelWindowMinutes:  true,
 		domain.ConfigCancelFeeBDT:         true,
 		domain.ConfigMaxCancelsPerWeek:    true,
+		domain.ConfigBaseFareBDT:          true,
+		domain.ConfigPerKmRateBDT:         true,
 	}
 	if !allowedKeys[key] {
 		response.Error(c, http.StatusBadRequest, "Unknown config key: "+key, nil)

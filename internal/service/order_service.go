@@ -95,12 +95,43 @@ func (s *OrderService) CreateOrder(customerID string, req *domain.CreateOrderReq
 		}
 	}
 
+	distKm := haversineKm(req.PickupLat, req.PickupLng, req.DropLat, req.DropLng)
+	baseFare, _ := strconv.ParseFloat(func() string {
+		v, _ := s.configRepo.GetConfig(domain.ConfigBaseFareBDT)
+		if v == "" {
+			return "40"
+		}
+		return v
+	}(), 64)
+	perKm, _ := strconv.ParseFloat(func() string {
+		v, _ := s.configRepo.GetConfig(domain.ConfigPerKmRateBDT)
+		if v == "" {
+			return "12"
+		}
+		return v
+	}(), 64)
+	fare := math.Round((baseFare+perKm*distKm)*10) / 10
+	order.DistanceKm = distKm
+	order.Price = fare
+	order.FinalPrice = fare
+
 	if err := s.orderRepo.CreateOrder(order); err != nil {
 		return nil, err
 	}
 
 	s.dispatchNewOrder(order)
 	return order, nil
+}
+
+// haversineKm returns the great-circle distance between two lat/lng points in km.
+func haversineKm(lat1, lng1, lat2, lng2 float64) float64 {
+	const earthRadiusKm = 6371.0
+	dLat := (lat2 - lat1) * math.Pi / 180
+	dLng := (lng2 - lng1) * math.Pi / 180
+	a := math.Sin(dLat/2)*math.Sin(dLat/2) +
+		math.Cos(lat1*math.Pi/180)*math.Cos(lat2*math.Pi/180)*
+			math.Sin(dLng/2)*math.Sin(dLng/2)
+	return earthRadiusKm * 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
 }
 
 // ClaimOrder atomically assigns an OPEN order to a rider.
@@ -1114,10 +1145,10 @@ func (s *OrderService) GetRiderLocation(customerUserID string, orderID string) (
 	}, nil
 }
 
-func (s *OrderService) GetCustomerOrderHistory(customerUserID string, statusFilter string, limit, offset int) ([]domain.OrderHistoryItemDTO, error) {
+func (s *OrderService) GetCustomerOrderHistory(customerUserID string, statusFilter string, limit, offset int) ([]domain.OrderHistoryItemDTO, int64, error) {
 	custUUID, err := uuid.Parse(customerUserID)
 	if err != nil {
-		return nil, errors.New("invalid customer ID")
+		return nil, 0, errors.New("invalid customer ID")
 	}
 
 	var statuses []string
@@ -1132,9 +1163,14 @@ func (s *OrderService) GetCustomerOrderHistory(customerUserID string, statusFilt
 		statuses = []string{statusFilter}
 	}
 
+	total, err := s.orderRepo.CountCustomerOrders(custUUID, statuses)
+	if err != nil {
+		return nil, 0, err
+	}
+
 	orders, err := s.orderRepo.GetCustomerOrderHistory(custUUID, statuses, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	dtoList := make([]domain.OrderHistoryItemDTO, 0, len(orders))
@@ -1176,18 +1212,18 @@ func (s *OrderService) GetCustomerOrderHistory(customerUserID string, statusFilt
 		dtoList = append(dtoList, item)
 	}
 
-	return dtoList, nil
+	return dtoList, total, nil
 }
 
-func (s *OrderService) GetRiderOrderHistory(riderUserID string, statusFilter string, limit, offset int) ([]domain.OrderHistoryItemDTO, error) {
+func (s *OrderService) GetRiderOrderHistory(riderUserID string, statusFilter string, limit, offset int) ([]domain.OrderHistoryItemDTO, int64, error) {
 	riderUUID, err := uuid.Parse(riderUserID)
 	if err != nil {
-		return nil, errors.New("invalid rider ID")
+		return nil, 0, errors.New("invalid rider ID")
 	}
 
 	rider, err := s.orderRepo.GetRiderByUserID(riderUUID)
 	if err != nil || rider == nil {
-		return nil, errors.New("rider profile not found")
+		return nil, 0, errors.New("rider profile not found")
 	}
 
 	var statuses []string
@@ -1202,9 +1238,14 @@ func (s *OrderService) GetRiderOrderHistory(riderUserID string, statusFilter str
 		statuses = []string{statusFilter}
 	}
 
+	total, err := s.orderRepo.CountRiderOrders(rider.ID, statuses)
+	if err != nil {
+		return nil, 0, err
+	}
+
 	orders, err := s.orderRepo.GetRiderOrderHistory(rider.ID, statuses, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	dtoList := make([]domain.OrderHistoryItemDTO, 0, len(orders))
@@ -1240,7 +1281,7 @@ func (s *OrderService) GetRiderOrderHistory(riderUserID string, statusFilter str
 		dtoList = append(dtoList, item)
 	}
 
-	return dtoList, nil
+	return dtoList, total, nil
 }
 
 // ─── Order Lifecycle: Cancel & Drop ──────────────────────────────────────────

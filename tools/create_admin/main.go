@@ -59,10 +59,14 @@ func main() {
 
 	id := uuid.New()
 	now := time.Now().UTC()
+	var emailVal interface{}
+	if *email != "" {
+		emailVal = *email
+	}
 	if err := db.Exec(
 		`INSERT INTO users (id, name, phone, email, password, is_phone_verified, verification_status, status, role, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, true, 'verified', 'active', 'admin', ?, ?)`,
-		id.String(), *name, *phone, *email, string(hashed), now, now,
+		id.String(), *name, *phone, emailVal, string(hashed), now, now,
 	).Error; err != nil {
 		log.Fatalf("failed to create admin: %v", err)
 	}

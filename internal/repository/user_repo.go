@@ -45,7 +45,7 @@ func (r *UserRepository) GetUserByID(id string) (*domain.User, error) {
 
 func (r *UserRepository) GetUserProfile(id string) (*domain.User, error) {
 	var user domain.User
-	err := r.db.Preload("Addresses").Preload("Documents").Where("id = ?", id).First(&user).Error
+	err := r.db.Where("id = ?", id).First(&user).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil // User not found

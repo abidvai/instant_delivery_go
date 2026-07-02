@@ -3,12 +3,21 @@ package repository
 import (
 	"errors"
 	"instant_delivery_go/internal/domain"
+	"instant_delivery_go/pkg/cache"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+const orderCacheTTL = 15 * time.Second
+const orderClaimCacheTTL = 15 * time.Second
+const orderRiderCacheTTL = 30 * time.Second
+
+func orderCacheKey(orderID string) string      { return "order:" + orderID }
+func orderClaimCacheKey(orderID string) string { return "order:claim:" + orderID }
+func orderRiderCacheKey(riderID string) string { return "order:rider:" + riderID }
 
 type OrderRepository struct {
 	db *gorm.DB
@@ -37,6 +46,9 @@ func (r *OrderRepository) CreateOrder(order *domain.Order) error {
 
 // GetOrderByID fetches an order with its customer, pickup address, and drop address preloaded.
 func (r *OrderRepository) GetOrderByID(orderID string) (*domain.Order, error) {
+	if v, ok := cache.Get[domain.Order](orderCacheKey(orderID)); ok {
+		return v, nil
+	}
 	var order domain.Order
 	err := r.db.
 		Preload("Customer").
@@ -50,6 +62,7 @@ func (r *OrderRepository) GetOrderByID(orderID string) (*domain.Order, error) {
 		}
 		return nil, err
 	}
+	cache.Set(orderCacheKey(orderID), order, orderCacheTTL)
 	return &order, nil
 }
 
@@ -64,6 +77,7 @@ func (r *OrderRepository) UpdateOrderStatus(orderID string, status string) error
 	if result.RowsAffected == 0 {
 		return errors.New("order not found")
 	}
+	cache.Delete(orderCacheKey(orderID), orderClaimCacheKey(orderID))
 	return nil
 }
 
@@ -169,6 +183,9 @@ func (r *OrderRepository) UpdateRider(rider *domain.Rider) error {
 }
 
 func (r *OrderRepository) GetOrderClaimByOrderID(orderID string) (*domain.OrderClaim, error) {
+	if v, ok := cache.Get[domain.OrderClaim](orderClaimCacheKey(orderID)); ok {
+		return v, nil
+	}
 	var claim domain.OrderClaim
 	err := r.db.Where("order_id = ? AND status = ?", orderID, "CLAIMED").First(&claim).Error
 	if err != nil {
@@ -177,11 +194,16 @@ func (r *OrderRepository) GetOrderClaimByOrderID(orderID string) (*domain.OrderC
 		}
 		return nil, err
 	}
+	cache.Set(orderClaimCacheKey(orderID), claim, orderClaimCacheTTL)
 	return &claim, nil
 }
 
 func (r *OrderRepository) SaveOrder(order *domain.Order) error {
-	return r.db.Save(order).Error
+	err := r.db.Save(order).Error
+	if err == nil {
+		cache.Delete(orderCacheKey(order.ID.String()), orderClaimCacheKey(order.ID.String()))
+	}
+	return err
 }
 
 func (r *OrderRepository) CalculateRiderAverageRating(riderID uuid.UUID) (float64, error) {
@@ -200,6 +222,9 @@ func (r *OrderRepository) CalculateRiderAverageRating(riderID uuid.UUID) (float6
 }
 
 func (r *OrderRepository) GetRiderByID(riderID uuid.UUID) (*domain.Rider, error) {
+	if v, ok := cache.Get[domain.Rider](orderRiderCacheKey(riderID.String())); ok {
+		return v, nil
+	}
 	var rider domain.Rider
 	err := r.db.Preload("User").Where("id = ?", riderID).First(&rider).Error
 	if err != nil {
@@ -208,6 +233,7 @@ func (r *OrderRepository) GetRiderByID(riderID uuid.UUID) (*domain.Rider, error)
 		}
 		return nil, err
 	}
+	cache.Set(orderRiderCacheKey(riderID.String()), rider, orderRiderCacheTTL)
 	return &rider, nil
 }
 

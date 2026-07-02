@@ -9,8 +9,15 @@ import (
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
+	"instant_delivery_go/pkg/cache"
 	ws "instant_delivery_go/internal/websocket"
 )
+
+const riderProfileCacheTTL = 10 * time.Minute
+
+func riderProfileCacheKey(userID string) string {
+	return "rider:profile:" + userID
+}
 
 type RiderService struct {
 	riderRepo repository.RiderRepo // interface
@@ -92,6 +99,9 @@ func (s *RiderService) ApplyVerification(userID string, req *domain.RiderVerific
 }
 
 func (s *RiderService) GetRiderProfile(userID string) (*domain.Rider, error) {
+	if v, ok := cache.Get[domain.Rider](riderProfileCacheKey(userID)); ok {
+		return v, nil
+	}
 	rider, err := s.riderRepo.GetRiderByUserID(userID)
 	if err != nil {
 		return nil, err
@@ -99,6 +109,7 @@ func (s *RiderService) GetRiderProfile(userID string) (*domain.Rider, error) {
 	if rider == nil {
 		return nil, errors.New("rider profile not found")
 	}
+	cache.Set(riderProfileCacheKey(userID), rider, riderProfileCacheTTL)
 	return rider, nil
 }
 
@@ -183,6 +194,7 @@ func (s *RiderService) UpdateRiderProfile(userID string, req *domain.UpdateRider
 		return nil, errors.New("failed to update rider profile: " + err.Error())
 	}
 
+	cache.Delete(riderProfileCacheKey(userID))
 	return rider, nil
 }
 
@@ -229,7 +241,11 @@ func (s *RiderService) SetOnlineStatus(userID string, online bool) error {
 	if user.VerificationStatus != "verified" {
 		return errors.New("only verified riders can go online")
 	}
-	return s.riderRepo.SetOnlineStatus(userID, online)
+	if err := s.riderRepo.SetOnlineStatus(userID, online); err != nil {
+		return err
+	}
+	cache.Delete(riderProfileCacheKey(userID))
+	return nil
 }
 
 // GetMyDocuments returns all documents submitted by this rider with their current statuses.

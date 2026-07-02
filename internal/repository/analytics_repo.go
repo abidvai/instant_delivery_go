@@ -1,9 +1,19 @@
 package repository
 
 import (
+	"fmt"
+	"time"
+
 	"instant_delivery_go/internal/domain"
+	"instant_delivery_go/pkg/cache"
 
 	"gorm.io/gorm"
+)
+
+const (
+	overviewCacheTTL    = 2 * time.Minute
+	timeseriesCacheTTL  = 5 * time.Minute
+	topRidersCacheTTL   = 5 * time.Minute
 )
 
 type AnalyticsRepository struct {
@@ -41,6 +51,11 @@ type OverviewStats struct {
 // infrequently-called dashboard endpoint; not worth collapsing into one
 // mega-query for a handler that isn't on any hot path.
 func (r *AnalyticsRepository) GetOverview() (*OverviewStats, error) {
+	const key = "analytics:overview"
+	if v, ok := cache.Get[OverviewStats](key); ok {
+		return v, nil
+	}
+
 	var s OverviewStats
 
 	r.db.Model(&domain.User{}).Where("role = ?", "customer").Count(&s.TotalCustomers)
@@ -64,6 +79,7 @@ func (r *AnalyticsRepository) GetOverview() (*OverviewStats, error) {
 	r.db.Model(&domain.Order{}).Where("status = ? AND updated_at >= CURRENT_DATE", "DELIVERED").
 		Select("COALESCE(SUM(final_price), 0)").Scan(&s.RevenueToday)
 
+	cache.Set(key, s, overviewCacheTTL)
 	return &s, nil
 }
 
@@ -83,6 +99,11 @@ type DailyOrderStats struct {
 // a clean line chart on the frontend (a missing day reads very differently
 // from a zero day).
 func (r *AnalyticsRepository) GetOrdersTimeSeries(days int) ([]DailyOrderStats, error) {
+	key := fmt.Sprintf("analytics:timeseries:%d", days)
+	if v, ok := cache.Get[[]DailyOrderStats](key); ok {
+		return *v, nil
+	}
+
 	var rows []DailyOrderStats
 	err := r.db.Raw(`
 		SELECT
@@ -113,6 +134,9 @@ func (r *AnalyticsRepository) GetOrdersTimeSeries(days int) ([]DailyOrderStats, 
 		) expired ON expired.day = d.day
 		ORDER BY d.day
 	`, days).Scan(&rows).Error
+	if err == nil {
+		cache.Set(key, rows, timeseriesCacheTTL)
+	}
 	return rows, err
 }
 
@@ -127,6 +151,11 @@ type TopRider struct {
 
 // GetTopRiders returns the highest-volume riders by total completed deliveries.
 func (r *AnalyticsRepository) GetTopRiders(limit int) ([]TopRider, error) {
+	key := fmt.Sprintf("analytics:top-riders:%d", limit)
+	if v, ok := cache.Get[[]TopRider](key); ok {
+		return *v, nil
+	}
+
 	var rows []TopRider
 	err := r.db.Table("riders").
 		Joins("JOIN users ON users.id = riders.user_id").
@@ -134,5 +163,8 @@ func (r *AnalyticsRepository) GetTopRiders(limit int) ([]TopRider, error) {
 		Order("riders.total_deliveries DESC").
 		Limit(limit).
 		Scan(&rows).Error
+	if err == nil {
+		cache.Set(key, rows, topRidersCacheTTL)
+	}
 	return rows, err
 }

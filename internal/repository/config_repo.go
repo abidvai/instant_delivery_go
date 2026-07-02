@@ -1,11 +1,21 @@
 package repository
 
 import (
+	"fmt"
+	"time"
+
 	"instant_delivery_go/internal/domain"
+	"instant_delivery_go/pkg/cache"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+const configCacheTTL = 5 * time.Minute
+
+func configCacheKey(key string) string {
+	return fmt.Sprintf("config:%s", key)
+}
 
 type ConfigRepository struct {
 	db *gorm.DB
@@ -18,6 +28,9 @@ func NewConfigRepository(db *gorm.DB) *ConfigRepository {
 // GetConfig returns the string value for a given config key.
 // Returns empty string if key not found.
 func (r *ConfigRepository) GetConfig(key string) (string, error) {
+	if v, ok := cache.Get[string](configCacheKey(key)); ok {
+		return *v, nil
+	}
 	var cfg domain.SystemConfig
 	err := r.db.Where("key = ?", key).First(&cfg).Error
 	if err != nil {
@@ -26,16 +39,21 @@ func (r *ConfigRepository) GetConfig(key string) (string, error) {
 		}
 		return "", err
 	}
+	cache.Set(configCacheKey(key), cfg.Value, configCacheTTL)
 	return cfg.Value, nil
 }
 
 // SetConfig upserts a config key-value pair.
 func (r *ConfigRepository) SetConfig(key, value string) error {
 	cfg := domain.SystemConfig{Key: key, Value: value}
-	return r.db.Clauses(clause.OnConflict{
+	err := r.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "key"}},
 		DoUpdates: clause.AssignmentColumns([]string{"value"}),
 	}).Create(&cfg).Error
+	if err == nil {
+		cache.Delete(configCacheKey(key))
+	}
+	return err
 }
 
 // SeedDefaults inserts default config values if they don't already exist.

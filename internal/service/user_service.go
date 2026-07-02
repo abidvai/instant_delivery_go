@@ -3,12 +3,20 @@ package service
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
+	"instant_delivery_go/pkg/cache"
 
 	"github.com/google/uuid"
 )
+
+const userProfileCacheTTL = 10 * time.Minute
+
+func userProfileCacheKey(userID string) string {
+	return "user:profile:" + userID
+}
 
 type UserService struct {
 	userRepo  repository.UserRepo  // interface
@@ -41,6 +49,9 @@ func (s *UserService) logAdminAction(adminID, action, targetType, targetID, befo
 }
 
 func (s *UserService) GetProfile(userID string) (*domain.User, error) {
+	if v, ok := cache.Get[domain.User](userProfileCacheKey(userID)); ok {
+		return v, nil
+	}
 	user, err := s.userRepo.GetUserProfile(userID)
 	if err != nil {
 		return nil, err
@@ -48,6 +59,7 @@ func (s *UserService) GetProfile(userID string) (*domain.User, error) {
 	if user == nil {
 		return nil, errors.New("user not found")
 	}
+	cache.Set(userProfileCacheKey(userID), user, userProfileCacheTTL)
 	return user, nil
 }
 
@@ -68,6 +80,7 @@ func (s *UserService) UpdateProfile(userID string, req *domain.UpdateProfileRequ
 	if err = s.userRepo.UpdateUser(user); err != nil {
 		return nil, err
 	}
+	cache.Delete(userProfileCacheKey(userID))
 	return user, nil
 }
 

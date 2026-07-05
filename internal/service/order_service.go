@@ -541,16 +541,20 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 	// Record COD collection so finance can reconcile cash handed over by rider.
 	if order.PaymentMethod == "COD" {
 		now := time.Now().UTC()
-		_ = s.paymentRepo.Create(&domain.Payment{
+		if err := s.paymentRepo.Create(&domain.Payment{
 			OrderID: order.ID,
 			Method:  "COD",
 			Amount:  order.FinalPrice,
 			Status:  "COLLECTED",
 			PaidAt:  &now,
-		})
+		}); err != nil {
+			fmt.Printf("[ERROR] VerifyDeliveryOTP: failed to create COD payment record for order %s: %v\n", orderID, err)
+		}
 		if rider != nil {
 			rider.WalletBalance += order.FinalPrice
-			_ = s.orderRepo.UpdateRider(rider)
+			if err := s.orderRepo.UpdateRider(rider); err != nil {
+				fmt.Printf("[ERROR] VerifyDeliveryOTP: failed to credit rider wallet for order %s: %v\n", orderID, err)
+			}
 		}
 	}
 
@@ -1098,7 +1102,9 @@ func (s *OrderService) RateRider(customerUserID string, orderID string, req *dom
 		rider, err := s.orderRepo.GetRiderByID(claim.RiderID)
 		if err == nil && rider != nil {
 			rider.Rating = avgRating
-			_ = s.orderRepo.UpdateRider(rider)
+			if err := s.orderRepo.UpdateRider(rider); err != nil {
+				fmt.Printf("[ERROR] RateRider: failed to update rider rating for rider %s: %v\n", claim.RiderID, err)
+			}
 		}
 	}
 
@@ -1413,7 +1419,9 @@ func (s *OrderService) CancelOrder(customerID string, orderID string) (cancelFee
 	if order.Status == "CLAIMED" {
 		claim, _ := s.orderRepo.GetOrderClaimByOrderID(orderID)
 		if claim != nil {
-			_ = s.orderRepo.CancelClaimAndReopenOrder(orderID, claim.RiderID)
+			if err := s.orderRepo.CancelClaimAndReopenOrder(orderID, claim.RiderID); err != nil {
+				fmt.Printf("[ERROR] CancelOrder: failed to release claim for order %s rider %s: %v\n", orderID, claim.RiderID, err)
+			}
 			riderUserID = claim.RiderID.String()
 		}
 	}

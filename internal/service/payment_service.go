@@ -150,7 +150,9 @@ func (s *PaymentService) HandleFail(tranID string) {
 		return
 	}
 	payment.Status = domain.PaymentStatusFailed
-	_ = s.paymentRepo.Update(payment)
+	if err := s.paymentRepo.Update(payment); err != nil {
+		fmt.Printf("[ERROR] HandleFail: failed to mark payment %s as failed: %v\n", tranID, err)
+	}
 }
 
 // HandleCancel marks a payment as cancelled.
@@ -160,7 +162,9 @@ func (s *PaymentService) HandleCancel(tranID string) {
 		return
 	}
 	payment.Status = domain.PaymentStatusCancelled
-	_ = s.paymentRepo.Update(payment)
+	if err := s.paymentRepo.Update(payment); err != nil {
+		fmt.Printf("[ERROR] HandleCancel: failed to mark payment %s as cancelled: %v\n", tranID, err)
+	}
 }
 
 // GetPaymentByOrder returns the payment record for an order.

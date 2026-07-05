@@ -1,0 +1,7 @@
+.env
+.git
+.gitignore
+*.md
+docs/
+tools/
+config/firebase_service_account.json

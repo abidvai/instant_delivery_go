@@ -12,6 +12,7 @@ const (
 	PaymentStatusPaid      = "PAID"
 	PaymentStatusFailed    = "FAILED"
 	PaymentStatusCancelled = "CANCELLED"
+	PaymentStatusCollected = "COLLECTED" // COD: cash collected by rider
 )
 
 type Payment struct {

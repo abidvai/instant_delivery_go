@@ -63,10 +63,11 @@ const offerTimeoutDuration = 20 * time.Second
 const orderBatchWindow = 3 * time.Second
 
 type OrderService struct {
-	orderRepo    repository.OrderRepo  // interface
-	userRepo     repository.UserRepo   // interface
-	configRepo   repository.ConfigRepo // interface
-	routeRepo    repository.RouteRepo  // interface
+	orderRepo    repository.OrderRepo   // interface
+	userRepo     repository.UserRepo    // interface
+	configRepo   repository.ConfigRepo  // interface
+	routeRepo    repository.RouteRepo   // interface
+	paymentRepo  repository.PaymentRepo // interface
 	hub          *ws.Hub
 	notifService *NotificationService
 
@@ -84,12 +85,13 @@ type batchedOrder struct {
 	busyEligible []string
 }
 
-func NewOrderService(orderRepo repository.OrderRepo, userRepo repository.UserRepo, configRepo repository.ConfigRepo, routeRepo repository.RouteRepo, hub *ws.Hub, notifService *NotificationService) *OrderService {
+func NewOrderService(orderRepo repository.OrderRepo, userRepo repository.UserRepo, configRepo repository.ConfigRepo, routeRepo repository.RouteRepo, paymentRepo repository.PaymentRepo, hub *ws.Hub, notifService *NotificationService) *OrderService {
 	return &OrderService{
 		orderRepo:    orderRepo,
 		userRepo:     userRepo,
 		configRepo:   configRepo,
 		routeRepo:    routeRepo,
+		paymentRepo:  paymentRepo,
 		hub:          hub,
 		notifService: notifService,
 	}
@@ -536,6 +538,22 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 	})
 	s.notifService.Send(order.CustomerID.String(), "Order Delivered!", "Your parcel has been delivered successfully.",
 		map[string]string{"type": "ORDER_DELIVERED", "order_id": orderID})
+	// Record COD collection so finance can reconcile cash handed over by rider.
+	if order.PaymentMethod == "COD" {
+		now := time.Now().UTC()
+		_ = s.paymentRepo.Create(&domain.Payment{
+			OrderID: order.ID,
+			Method:  "COD",
+			Amount:  order.FinalPrice,
+			Status:  "COLLECTED",
+			PaidAt:  &now,
+		})
+		if rider != nil {
+			rider.WalletBalance += order.FinalPrice
+			_ = s.orderRepo.UpdateRider(rider)
+		}
+	}
+
 	invalidateCustomerHistory(order.CustomerID.String())
 	invalidateRiderHistory(riderUserID)
 	return nil

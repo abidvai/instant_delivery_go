@@ -91,7 +91,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 		log.Printf("[WARN] FCM push notifications disabled: %v", initErr)
 	}
 
-	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, hub, a.notifService)
+	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, a.paymentRepo, hub, a.notifService)
 	a.addressService = service.NewAddressService(a.addressRepo)
 
 	sslClient := sslcommerz.NewClient(

@@ -183,7 +183,14 @@ func (r *OrderRepository) AppendOrderEvent(event *domain.OrderEvent) error {
 }
 
 func (r *OrderRepository) UpdateRider(rider *domain.Rider) error {
-	return r.db.Save(rider).Error
+	err := r.db.Save(rider).Error
+	if err == nil {
+		cache.Delete(
+			orderRiderCacheKey(rider.ID.String()),
+			"rider:profile:"+rider.UserID.String(),
+		)
+	}
+	return err
 }
 
 func (r *OrderRepository) GetOrderClaimByOrderID(orderID string) (*domain.OrderClaim, error) {

@@ -78,7 +78,7 @@ func (s *PaymentService) InitiatePayment(customerID, orderID string) (string, er
 			Method:        "sslcommerz",
 			Amount:        order.FinalPrice,
 			Status:        domain.PaymentStatusPending,
-			GatewayTranID: tranID,
+			GatewayTranID: &tranID,
 		}
 		if err := s.paymentRepo.Create(existing); err != nil {
 			return "", fmt.Errorf("failed to create payment record: %w", err)

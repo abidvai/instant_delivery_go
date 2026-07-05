@@ -8,7 +8,7 @@ import (
 
 type Order struct {
 	ID              uuid.UUID  `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
-	CustomerID      uuid.UUID  `gorm:"type:uuid;not null" json:"customer_id"`
+	CustomerID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"customer_id"`
 	PickupAddressID *uuid.UUID `gorm:"type:uuid" json:"pickup_address_id"`
 	DropAddressID   *uuid.UUID `gorm:"type:uuid" json:"drop_address_id"`
 	PickupLat       float64    `gorm:"not null" json:"pickup_lat"`
@@ -25,7 +25,7 @@ type Order struct {
 	Weight          float64    `json:"weight"`
 	Description     string     `gorm:"type:text" json:"description"`
 	PaymentMethod   string     `gorm:"type:varchar;not null" json:"payment_method"`
-	Status          string     `gorm:"type:varchar;default:'OPEN'" json:"status"`
+	Status          string     `gorm:"type:varchar;default:'OPEN';index" json:"status"`
 	DistanceKm      float64    `json:"distance_km"`
 	Price           float64    `gorm:"type:decimal(10,2)" json:"price"`
 	SurgeMultiplier float64    `gorm:"type:decimal(5,2);default:1.0" json:"surge_multiplier"`
@@ -36,7 +36,7 @@ type Order struct {
 	RiderRating     *float64   `gorm:"type:decimal(3,2)" json:"rider_rating,omitempty"`
 	RiderReview     string     `gorm:"type:text" json:"rider_review,omitempty"`
 	AssignedAt      *time.Time `gorm:"index" json:"assigned_at,omitempty"`
-	CreatedAt       time.Time  `gorm:"autoCreateTime" json:"created_at"`
+	CreatedAt       time.Time  `gorm:"autoCreateTime;index" json:"created_at"`
 	UpdatedAt       time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
 
 	Customer      *User    `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
@@ -48,8 +48,8 @@ type Order struct {
 
 type OrderClaim struct {
 	ID        uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
-	OrderID   uuid.UUID `gorm:"type:uuid;not null" json:"order_id"`
-	RiderID   uuid.UUID `gorm:"type:uuid;not null" json:"rider_id"`
+	OrderID   uuid.UUID `gorm:"type:uuid;not null;index" json:"order_id"`
+	RiderID   uuid.UUID `gorm:"type:uuid;not null;index" json:"rider_id"`
 	Status    string    `gorm:"type:varchar;default:'CLAIMED'" json:"status"`
 	ClaimedAt time.Time `gorm:"autoCreateTime" json:"claimed_at"`
 
@@ -59,7 +59,7 @@ type OrderClaim struct {
 
 type OrderEvent struct {
 	ID        uuid.UUID  `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
-	OrderID   uuid.UUID  `gorm:"type:uuid;not null" json:"order_id"`
+	OrderID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"order_id"`
 	EventType string     `gorm:"type:varchar;not null" json:"event_type"`
 	ActorID   *uuid.UUID `gorm:"type:uuid" json:"actor_id"`
 	ActorType string     `gorm:"type:varchar" json:"actor_type"`

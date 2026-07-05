@@ -23,10 +23,10 @@ type User struct {
 	GoogleID           *string        `gorm:"type:varchar;uniqueIndex" json:"google_id,omitempty"`
 	IsEmailVerified    bool           `gorm:"default:false" json:"is_email_verified"`
 	IsPhoneVerified    bool           `gorm:"default:false" json:"is_phone_verified"`
-	VerificationStatus string         `gorm:"type:varchar;default:'unverified'" json:"verification_status"`
+	VerificationStatus string         `gorm:"type:varchar;default:'unverified';index" json:"verification_status"`
 	ProfilePhoto       string         `gorm:"type:varchar" json:"profile_photo"`
 	Status             string         `gorm:"type:varchar;default:'active'" json:"status"`
-	Role               Role           `gorm:"type:varchar;not null" json:"role"`
+	Role               Role           `gorm:"type:varchar;not null;index" json:"role"`
 	CreatedAt          time.Time      `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt          time.Time      `gorm:"autoUpdateTime" json:"updated_at"`
 
@@ -36,7 +36,7 @@ type User struct {
 
 type Address struct {
 	ID          uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
-	UserID      uuid.UUID `gorm:"type:uuid;not null" json:"user_id"`
+	UserID      uuid.UUID `gorm:"type:uuid;not null;index" json:"user_id"`
 	Label       string    `gorm:"type:varchar" json:"label"`
 	AddressLine string    `gorm:"type:text;not null" json:"address_line"`
 	Area        string    `gorm:"type:varchar" json:"area"`

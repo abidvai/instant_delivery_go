@@ -46,7 +46,7 @@ type Rider struct {
 
 type Vehicle struct {
 	ID              uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
-	RiderID         uuid.UUID `gorm:"type:uuid;not null" json:"rider_id"`
+	RiderID         uuid.UUID `gorm:"type:uuid;not null;index" json:"rider_id"`
 	Type            string    `gorm:"type:varchar;not null" json:"type"`
 	Brand           string    `gorm:"type:varchar" json:"brand"`
 	Model           string    `gorm:"type:varchar" json:"model"`
@@ -82,7 +82,7 @@ type RiderLocation struct {
 
 type RiderDocument struct {
 	ID             uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
-	UserID         uuid.UUID `gorm:"type:uuid;not null" json:"user_id"`
+	UserID         uuid.UUID `gorm:"type:uuid;not null;index" json:"user_id"`
 	Type           string    `gorm:"type:varchar;not null" json:"type"`
 	FileURL        string    `gorm:"type:text;not null" json:"file_url"`
 	DocumentNumber string    `gorm:"type:varchar" json:"document_number"` // e.g. NID number, license number

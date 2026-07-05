@@ -63,8 +63,8 @@ func (r *UserRepository) GetUserProfile(id string) (*domain.User, error) {
 
 func (r *UserRepository) UpdateUser(user *domain.User) error {
 	err := r.db.Save(user).Error
-	if err == nil && string(user.Role) == string(domain.RoleRider) {
-		cache.Delete(pendingRidersCacheKey)
+	if err == nil {
+		cache.Delete("user:profile:"+user.ID.String(), pendingRidersCacheKey)
 	}
 	return err
 }

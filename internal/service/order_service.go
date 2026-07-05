@@ -500,28 +500,28 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 		return err
 	}
 
-	// Increment rider's total deliveries count
+	// Atomically increment total_deliveries — avoids read-modify-write race when
+	// a rider completes multiple deliveries concurrently (batch orders).
+	if err := s.orderRepo.AtomicIncrDeliveries(riderUUID); err != nil {
+		fmt.Printf("[ERROR] VerifyDeliveryOTP: failed to increment deliveries for rider %s: %v\n", riderUUID, err)
+	}
+
+	// Non-counter fields (BecameIdleAt, route cleanup) still use a full load+save
+	// because they're conditional, low-frequency, and don't share write contention.
 	rider, err := s.orderRepo.GetRiderByUserID(riderUUID)
 	if err == nil && rider != nil {
-		rider.TotalDeliveries++
-
-		// Keep RouteStops in sync with the OTP-based delivery flow, and close out
-		// the rider's Route once they have no other active orders — otherwise it
-		// stays ACTIVE forever and keeps accumulating stops from future claims.
 		if err := s.routeRepo.MarkStopArrivedByOrder(order.ID, "DROP"); err != nil {
 			fmt.Printf("[WARN] VerifyDeliveryOTP: MarkStopArrivedByOrder error: %v\n", err)
 		}
 		if remaining, cErr := s.orderRepo.GetActiveOrderCount(rider.ID); cErr == nil && remaining == 0 {
-			// Rider has nothing else to do — restart the idle-time clock used
-			// for the batch assignment fairness bonus (domain.Rider.BecameIdleAt).
 			rider.BecameIdleAt = time.Now().UTC()
 			if route, rErr := s.routeRepo.GetActiveRoute(rider.ID); rErr == nil && route != nil {
 				if err := s.routeRepo.CompleteRoute(route.ID); err != nil {
 					fmt.Printf("[WARN] VerifyDeliveryOTP: CompleteRoute error: %v\n", err)
 				}
 			}
+			_ = s.orderRepo.UpdateRider(rider)
 		}
-		_ = s.orderRepo.UpdateRider(rider)
 	}
 	_ = s.orderRepo.AppendOrderEvent(&domain.OrderEvent{
 		OrderID:   order.ID,
@@ -551,9 +551,13 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 			fmt.Printf("[ERROR] VerifyDeliveryOTP: failed to create COD payment record for order %s: %v\n", orderID, err)
 		}
 		if rider != nil {
-			rider.WalletBalance += order.FinalPrice
-			if err := s.orderRepo.UpdateRider(rider); err != nil {
+			if err := s.orderRepo.AtomicAddWallet(rider.ID, order.FinalPrice); err != nil {
 				fmt.Printf("[ERROR] VerifyDeliveryOTP: failed to credit rider wallet for order %s: %v\n", orderID, err)
+			} else {
+				cache.Delete(
+					"order:rider:"+rider.ID.String(),
+					"rider:profile:"+rider.UserID.String(),
+				)
 			}
 		}
 	}

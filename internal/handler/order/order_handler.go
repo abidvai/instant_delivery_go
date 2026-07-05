@@ -28,6 +28,11 @@ func (h *OrderHandler) CreateOrder(c *gin.Context) {
 		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
 		return
 	}
+	role, _ := c.Get("role")
+	if r := role.(string); r != "customer" && r != "shop_owner" {
+		response.Error(c, http.StatusForbidden, "Only customers can create orders", nil)
+		return
+	}
 
 	var req domain.CreateOrderRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -224,8 +229,10 @@ func (h *OrderHandler) GetCustomerOrderHistory(c *gin.Context) {
 	offsetVal := c.DefaultQuery("offset", "0")
 
 	limit, err := strconv.Atoi(limitVal)
-	if err != nil || limit < 0 {
+	if err != nil || limit <= 0 {
 		limit = 10
+	} else if limit > 100 {
+		limit = 100
 	}
 	offset, err := strconv.Atoi(offsetVal)
 	if err != nil || offset < 0 {
@@ -266,8 +273,10 @@ func (h *OrderHandler) GetRiderOrderHistory(c *gin.Context) {
 	offsetVal := c.DefaultQuery("offset", "0")
 
 	limit, err := strconv.Atoi(limitVal)
-	if err != nil || limit < 0 {
+	if err != nil || limit <= 0 {
 		limit = 10
+	} else if limit > 100 {
+		limit = 100
 	}
 	offset, err := strconv.Atoi(offsetVal)
 	if err != nil || offset < 0 {

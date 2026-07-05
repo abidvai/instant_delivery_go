@@ -60,6 +60,10 @@ type OrderRepo interface {
 	GetRiderByUserID(userID uuid.UUID) (*domain.Rider, error)
 	AppendOrderEvent(event *domain.OrderEvent) error
 	UpdateRider(rider *domain.Rider) error
+	// AtomicIncrDeliveries atomically increments total_deliveries by 1 via SQL expression.
+	AtomicIncrDeliveries(riderID uuid.UUID) error
+	// AtomicAddWallet atomically adds amount to wallet_balance via SQL expression.
+	AtomicAddWallet(riderID uuid.UUID, amount float64) error
 	GetOrderClaimByOrderID(orderID string) (*domain.OrderClaim, error)
 	SaveOrder(order *domain.Order) error
 	CalculateRiderAverageRating(riderID uuid.UUID) (float64, error)

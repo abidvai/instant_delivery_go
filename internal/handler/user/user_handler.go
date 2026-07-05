@@ -158,6 +158,8 @@ func (h *UserHandler) ListUsers(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.Query("limit"))
 	if limit <= 0 {
 		limit = 20
+	} else if limit > 100 {
+		limit = 100
 	}
 	offset, _ := strconv.Atoi(c.Query("offset"))
 

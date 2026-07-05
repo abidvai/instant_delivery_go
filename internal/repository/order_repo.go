@@ -193,6 +193,18 @@ func (r *OrderRepository) UpdateRider(rider *domain.Rider) error {
 	return err
 }
 
+func (r *OrderRepository) AtomicIncrDeliveries(riderID uuid.UUID) error {
+	return r.db.Model(&domain.Rider{}).
+		Where("id = ?", riderID).
+		UpdateColumn("total_deliveries", gorm.Expr("total_deliveries + 1")).Error
+}
+
+func (r *OrderRepository) AtomicAddWallet(riderID uuid.UUID, amount float64) error {
+	return r.db.Model(&domain.Rider{}).
+		Where("id = ?", riderID).
+		UpdateColumn("wallet_balance", gorm.Expr("wallet_balance + ?", amount)).Error
+}
+
 func (r *OrderRepository) GetOrderClaimByOrderID(orderID string) (*domain.OrderClaim, error) {
 	if v, ok := cache.Get[domain.OrderClaim](orderClaimCacheKey(orderID)); ok {
 		return v, nil

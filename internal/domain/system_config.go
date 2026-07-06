@@ -19,5 +19,6 @@ const (
 	ConfigMaxCancelsPerWeek    = "max_cancels_per_week"
 	ConfigBaseFareBDT          = "base_fare_bdt"
 	ConfigPerKmRateBDT         = "per_km_rate_bdt"
-	ConfigAvgSpeedKmh          = "avg_speed_kmh" // used for ETA calculation (default 20 km/h city traffic)
+	ConfigAvgSpeedKmh          = "avg_speed_kmh"          // used for ETA calculation (default 20 km/h city traffic)
+	ConfigPlatformFeePercent   = "platform_fee_percent"   // % of order price kept by platform (default 20)
 )

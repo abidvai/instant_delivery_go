@@ -301,6 +301,68 @@ func (h *OrderHandler) GetRiderOrderHistory(c *gin.Context) {
 	})
 }
 
+// GetRiderEarnings returns a paginated list of earning records for the authenticated rider.
+// GET /api/rider/earnings
+func (h *OrderHandler) GetRiderEarnings(c *gin.Context) {
+	riderUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+	role, _ := c.Get("role")
+	if role.(string) != "rider" {
+		response.Error(c, http.StatusForbidden, "Only riders can view earnings", nil)
+		return
+	}
+
+	limitVal := c.DefaultQuery("limit", "20")
+	offsetVal := c.DefaultQuery("offset", "0")
+	limit, err := strconv.Atoi(limitVal)
+	if err != nil || limit <= 0 {
+		limit = 20
+	} else if limit > 100 {
+		limit = 100
+	}
+	offset, err := strconv.Atoi(offsetVal)
+	if err != nil || offset < 0 {
+		offset = 0
+	}
+
+	earnings, total, err := h.orderService.GetRiderEarnings(riderUserID.(string), limit, offset)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Earnings fetched", gin.H{
+		"earnings": earnings,
+		"total":    total,
+		"limit":    limit,
+		"offset":   offset,
+	})
+}
+
+// GetRiderEarningsSummary returns lifetime earning totals for the authenticated rider.
+// GET /api/rider/earnings/summary
+func (h *OrderHandler) GetRiderEarningsSummary(c *gin.Context) {
+	riderUserID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+	role, _ := c.Get("role")
+	if role.(string) != "rider" {
+		response.Error(c, http.StatusForbidden, "Only riders can view earnings", nil)
+		return
+	}
+
+	summary, err := h.orderService.GetRiderEarningsSummary(riderUserID.(string))
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Earnings summary fetched", summary)
+}
+
 // CancelOrder allows a customer to cancel their own OPEN order.
 // POST /api/orders/:order_id/cancel
 func (h *OrderHandler) CancelOrder(c *gin.Context) {

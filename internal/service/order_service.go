@@ -68,6 +68,7 @@ type OrderService struct {
 	configRepo   repository.ConfigRepo  // interface
 	routeRepo    repository.RouteRepo   // interface
 	paymentRepo  repository.PaymentRepo // interface
+	earningRepo  repository.EarningRepo // interface
 	hub          *ws.Hub
 	notifService *NotificationService
 
@@ -85,13 +86,14 @@ type batchedOrder struct {
 	busyEligible []string
 }
 
-func NewOrderService(orderRepo repository.OrderRepo, userRepo repository.UserRepo, configRepo repository.ConfigRepo, routeRepo repository.RouteRepo, paymentRepo repository.PaymentRepo, hub *ws.Hub, notifService *NotificationService) *OrderService {
+func NewOrderService(orderRepo repository.OrderRepo, userRepo repository.UserRepo, configRepo repository.ConfigRepo, routeRepo repository.RouteRepo, paymentRepo repository.PaymentRepo, earningRepo repository.EarningRepo, hub *ws.Hub, notifService *NotificationService) *OrderService {
 	return &OrderService{
 		orderRepo:    orderRepo,
 		userRepo:     userRepo,
 		configRepo:   configRepo,
 		routeRepo:    routeRepo,
 		paymentRepo:  paymentRepo,
+		earningRepo:  earningRepo,
 		hub:          hub,
 		notifService: notifService,
 	}
@@ -548,7 +550,7 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 	})
 	s.notifService.Send(order.CustomerID.String(), "Order Delivered!", "Your parcel has been delivered successfully.",
 		map[string]string{"type": "ORDER_DELIVERED", "order_id": orderID})
-	// Record COD collection so finance can reconcile cash handed over by rider.
+	// Record payment and credit rider earnings on delivery.
 	if order.PaymentMethod == "COD" {
 		now := time.Now().UTC()
 		if err := s.paymentRepo.Create(&domain.Payment{
@@ -560,21 +562,59 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 		}); err != nil {
 			fmt.Printf("[ERROR] VerifyDeliveryOTP: failed to create COD payment record for order %s: %v\n", orderID, err)
 		}
-		if rider != nil {
-			if err := s.orderRepo.AtomicAddWallet(rider.ID, order.FinalPrice); err != nil {
-				fmt.Printf("[ERROR] VerifyDeliveryOTP: failed to credit rider wallet for order %s: %v\n", orderID, err)
-			} else {
-				cache.Delete(
-					"order:rider:"+rider.ID.String(),
-					"rider:profile:"+rider.UserID.String(),
-				)
-			}
-		}
+	}
+	// Credit rider wallet (both COD and digital — digital also calls this via HandleIPN,
+	// but ExistsByOrderID guard makes it idempotent).
+	if rider != nil {
+		s.creditRiderEarning(order, rider.ID)
+		cache.Delete(
+			"order:rider:"+rider.ID.String(),
+			"rider:profile:"+rider.UserID.String(),
+		)
 	}
 
 	invalidateCustomerHistory(order.CustomerID.String())
 	invalidateRiderHistory(riderUserID)
 	return nil
+}
+
+// creditRiderEarning creates a RiderEarning record and atomically credits the
+// rider's wallet with net earnings after platform fee deduction. Idempotent.
+func (s *OrderService) creditRiderEarning(order *domain.Order, riderID uuid.UUID) {
+	if exists, err := s.earningRepo.ExistsByOrderID(order.ID); err != nil || exists {
+		return
+	}
+
+	feeStr, _ := s.configRepo.GetConfig(domain.ConfigPlatformFeePercent)
+	feePercent, _ := strconv.ParseFloat(feeStr, 64)
+	if feePercent <= 0 || feePercent >= 100 {
+		feePercent = 20
+	}
+
+	gross := order.FinalPrice
+	fee := roundBDT(gross * feePercent / 100)
+	net := roundBDT(gross - fee)
+
+	earning := &domain.RiderEarning{
+		RiderID:     riderID,
+		OrderID:     order.ID,
+		BaseAmount:  gross,
+		PlatformFee: fee,
+		NetEarnings: net,
+		Status:      "settled",
+	}
+	if err := s.earningRepo.Create(earning); err != nil {
+		fmt.Printf("[ERROR] creditRiderEarning: failed to create earning for order %s: %v\n", order.ID, err)
+		return
+	}
+	if err := s.orderRepo.AtomicAddWallet(riderID, net); err != nil {
+		fmt.Printf("[ERROR] creditRiderEarning: failed to credit wallet for rider %s: %v\n", riderID, err)
+	}
+}
+
+// roundBDT rounds to 2 decimal places to avoid float drift in money calculations.
+func roundBDT(v float64) float64 {
+	return float64(int(v*100+0.5)) / 100
 }
 
 // ─── Private broadcast helpers ────────────────────────────────────────────────
@@ -1398,6 +1438,43 @@ func (s *OrderService) GetRiderOrderHistory(riderUserID string, statusFilter str
 
 	cache.Set(ckey, cached{Items: dtoList, Total: total}, orderHistoryCacheTTL)
 	return dtoList, total, nil
+}
+
+// ─── Rider Earnings ──────────────────────────────────────────────────────────
+
+// GetRiderEarnings returns a paginated list of earning records for the authenticated rider.
+func (s *OrderService) GetRiderEarnings(riderUserID string, limit, offset int) ([]domain.RiderEarning, int64, error) {
+	riderUUID, err := uuid.Parse(riderUserID)
+	if err != nil {
+		return nil, 0, errors.New("invalid rider ID")
+	}
+	rider, err := s.orderRepo.GetRiderByUserID(riderUUID)
+	if err != nil || rider == nil {
+		return nil, 0, errors.New("rider profile not found")
+	}
+	return s.earningRepo.GetByRiderID(rider.ID, limit, offset)
+}
+
+// GetRiderEarningsSummary returns lifetime totals for the authenticated rider.
+func (s *OrderService) GetRiderEarningsSummary(riderUserID string) (map[string]interface{}, error) {
+	riderUUID, err := uuid.Parse(riderUserID)
+	if err != nil {
+		return nil, errors.New("invalid rider ID")
+	}
+	rider, err := s.orderRepo.GetRiderByUserID(riderUUID)
+	if err != nil || rider == nil {
+		return nil, errors.New("rider profile not found")
+	}
+	gross, fee, net, err := s.earningRepo.SumByRiderID(rider.ID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]interface{}{
+		"total_gross_bdt":    gross,
+		"total_platform_fee": fee,
+		"total_net_bdt":      net,
+		"wallet_balance":     rider.WalletBalance,
+	}, nil
 }
 
 // ─── Order Lifecycle: Cancel & Drop ──────────────────────────────────────────

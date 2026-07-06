@@ -158,6 +158,14 @@ type PaymentRepo interface {
 	Update(p *domain.Payment) error
 }
 
+// EarningRepo manages rider earnings records.
+type EarningRepo interface {
+	Create(e *domain.RiderEarning) error
+	GetByRiderID(riderID uuid.UUID, limit, offset int) ([]domain.RiderEarning, int64, error)
+	SumByRiderID(riderID uuid.UUID) (totalGross, totalFee, totalNet float64, err error)
+	ExistsByOrderID(orderID uuid.UUID) (bool, error)
+}
+
 // RouteRepo defines DB operations for Route and RouteStop lifecycle.
 type RouteRepo interface {
 	// GetActiveRoute returns the rider's current ACTIVE route (nil if none).

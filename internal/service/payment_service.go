@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"instant_delivery_go/internal/domain"
@@ -14,23 +15,29 @@ import (
 
 type PaymentService struct {
 	paymentRepo repository.PaymentRepo
+	earningRepo repository.EarningRepo
 	orderRepo   repository.OrderRepo
 	userRepo    repository.UserRepo
+	configRepo  repository.ConfigRepo
 	ssl         *sslcommerz.Client
 	baseURL     string
 }
 
 func NewPaymentService(
 	paymentRepo repository.PaymentRepo,
+	earningRepo repository.EarningRepo,
 	orderRepo repository.OrderRepo,
 	userRepo repository.UserRepo,
+	configRepo repository.ConfigRepo,
 	ssl *sslcommerz.Client,
 	baseURL string,
 ) *PaymentService {
 	return &PaymentService{
 		paymentRepo: paymentRepo,
+		earningRepo: earningRepo,
 		orderRepo:   orderRepo,
 		userRepo:    userRepo,
+		configRepo:  configRepo,
 		ssl:         ssl,
 		baseURL:     baseURL,
 	}
@@ -107,7 +114,6 @@ func (s *PaymentService) InitiatePayment(customerID, orderID string) (string, er
 }
 
 // HandleIPN processes the SSLCommerz Instant Payment Notification.
-// SSLCommerz POST-s form data to this endpoint after payment.
 func (s *PaymentService) HandleIPN(tranID, valID, status string) error {
 	if status != "VALID" && status != "VALIDATED" {
 		return fmt.Errorf("payment status is %s", status)
@@ -140,7 +146,59 @@ func (s *PaymentService) HandleIPN(tranID, valID, status string) error {
 		return fmt.Errorf("failed to update payment: %w", err)
 	}
 
+	// Credit rider wallet for digital payment (same logic as COD but triggered here).
+	s.creditRiderEarning(payment.OrderID)
+
 	return nil
+}
+
+// creditRiderEarning creates a RiderEarning record and atomically credits the
+// rider's wallet with net earnings (gross minus platform fee). Idempotent —
+// skips if an earning record already exists for this order.
+func (s *PaymentService) creditRiderEarning(orderID uuid.UUID) {
+	// Idempotency guard — duplicate IPN / retry must not double-credit.
+	if exists, err := s.earningRepo.ExistsByOrderID(orderID); err != nil || exists {
+		return
+	}
+
+	order, err := s.orderRepo.GetOrderByID(orderID.String())
+	if err != nil || order == nil {
+		fmt.Printf("[ERROR] creditRiderEarning: order %s not found: %v\n", orderID, err)
+		return
+	}
+
+	claim, err := s.orderRepo.GetOrderClaimByOrderID(orderID.String())
+	if err != nil || claim == nil {
+		fmt.Printf("[ERROR] creditRiderEarning: no claim for order %s\n", orderID)
+		return
+	}
+
+	feeStr, _ := s.configRepo.GetConfig(domain.ConfigPlatformFeePercent)
+	feePercent, _ := strconv.ParseFloat(feeStr, 64)
+	if feePercent <= 0 || feePercent >= 100 {
+		feePercent = 20
+	}
+
+	gross := order.FinalPrice
+	fee := roundBDT(gross * feePercent / 100)
+	net := roundBDT(gross - fee)
+
+	earning := &domain.RiderEarning{
+		RiderID:     claim.RiderID,
+		OrderID:     orderID,
+		BaseAmount:  gross,
+		PlatformFee: fee,
+		NetEarnings: net,
+		Status:      "settled",
+	}
+	if err := s.earningRepo.Create(earning); err != nil {
+		fmt.Printf("[ERROR] creditRiderEarning: failed to create earning for order %s: %v\n", orderID, err)
+		return
+	}
+
+	if err := s.orderRepo.AtomicAddWallet(claim.RiderID, net); err != nil {
+		fmt.Printf("[ERROR] creditRiderEarning: failed to credit wallet for rider %s: %v\n", claim.RiderID, err)
+	}
 }
 
 // HandleFail marks a payment as failed.

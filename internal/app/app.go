@@ -37,6 +37,7 @@ type App struct {
 	notifRepo     repository.NotificationRepo
 	addressRepo   repository.AddressRepo
 	paymentRepo   repository.PaymentRepo
+	earningRepo   repository.EarningRepo
 
 	// Services
 	authService    *service.AuthService
@@ -72,6 +73,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.notifRepo = repository.NewNotificationRepository(db)
 	a.addressRepo = repository.NewAddressRepository(db)
 	a.paymentRepo = repository.NewPaymentRepository(db)
+	a.earningRepo = repository.NewEarningRepository(db)
 
 	_ = a.configRepo.SeedDefaults()
 
@@ -91,7 +93,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 		log.Printf("[WARN] FCM push notifications disabled: %v", initErr)
 	}
 
-	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, a.paymentRepo, hub, a.notifService)
+	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, a.paymentRepo, a.earningRepo, hub, a.notifService)
 	a.addressService = service.NewAddressService(a.addressRepo)
 
 	sslClient := sslcommerz.NewClient(
@@ -100,7 +102,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 		os.Getenv("SSLCOMMERZ_SANDBOX") != "false",
 	)
 	appBaseURL := os.Getenv("APP_BASE_URL")
-	a.paymentService = service.NewPaymentService(a.paymentRepo, a.orderRepo, a.userRepo, sslClient, appBaseURL)
+	a.paymentService = service.NewPaymentService(a.paymentRepo, a.earningRepo, a.orderRepo, a.userRepo, a.configRepo, sslClient, appBaseURL)
 
 	// 3. Handlers
 	a.authHandler = userhandler.NewAuthHandler(a.authService)
@@ -196,6 +198,9 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		// Document management
 		rider.GET("/documents", a.riderHandler.GetMyDocuments)
 		rider.PUT("/documents/:doc_id", a.riderHandler.ReuploadDocument)
+		// Earnings
+		rider.GET("/earnings", a.orderHandler.GetRiderEarnings)
+		rider.GET("/earnings/summary", a.orderHandler.GetRiderEarningsSummary)
 	}
 
 	// ── Orders (protected) ─────────────────────────────────────────────────────

@@ -86,6 +86,7 @@ func (r *ConfigRepository) SeedDefaults() error {
 		{Key: domain.ConfigMaxCancelsPerWeek, Value: "3"},
 		{Key: domain.ConfigBaseFareBDT, Value: "40"},
 		{Key: domain.ConfigPerKmRateBDT, Value: "12"},
+		{Key: domain.ConfigAvgSpeedKmh, Value: "20"},
 	}
 	for _, cfg := range defaults {
 		// Only insert if key doesn't exist yet

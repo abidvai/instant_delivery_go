@@ -84,7 +84,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	}
 	a.authService = service.NewAuthService(a.userRepo, firebaseAuthClient)
 	a.userService = service.NewUserService(a.userRepo, a.auditRepo)
-	a.riderService = service.NewRiderService(a.riderRepo, a.userRepo, a.orderRepo, hub)
+	a.riderService = service.NewRiderService(a.riderRepo, a.userRepo, a.orderRepo, a.configRepo, hub)
 
 	a.notifService, initErr = service.NewNotificationService(a.notifRepo)
 	if initErr != nil {

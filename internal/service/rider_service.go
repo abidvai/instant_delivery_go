@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,14 +22,15 @@ func riderProfileCacheKey(userID string) string {
 }
 
 type RiderService struct {
-	riderRepo repository.RiderRepo // interface
-	userRepo  repository.UserRepo  // interface
-	orderRepo repository.OrderRepo // interface
-	hub       *ws.Hub
+	riderRepo  repository.RiderRepo   // interface
+	userRepo   repository.UserRepo    // interface
+	orderRepo  repository.OrderRepo   // interface
+	configRepo repository.ConfigRepo  // interface
+	hub        *ws.Hub
 }
 
-func NewRiderService(riderRepo repository.RiderRepo, userRepo repository.UserRepo, orderRepo repository.OrderRepo, hub *ws.Hub) *RiderService {
-	return &RiderService{riderRepo: riderRepo, userRepo: userRepo, orderRepo: orderRepo, hub: hub}
+func NewRiderService(riderRepo repository.RiderRepo, userRepo repository.UserRepo, orderRepo repository.OrderRepo, configRepo repository.ConfigRepo, hub *ws.Hub) *RiderService {
+	return &RiderService{riderRepo: riderRepo, userRepo: userRepo, orderRepo: orderRepo, configRepo: configRepo, hub: hub}
 }
 
 func (s *RiderService) ApplyVerification(userID string, req *domain.RiderVerificationApplyRequest) error {
@@ -220,13 +223,33 @@ func (s *RiderService) UpdateLocation(riderUserID string, req *domain.UpdateRide
 	if err != nil || customerID == "" {
 		return nil
 	}
-	payload, _ := json.Marshal(map[string]interface{}{
+	wsPayload := map[string]interface{}{
 		"lat":      req.Lat,
 		"lng":      req.Lng,
 		"order_id": req.OrderID,
 		"speed":    req.Speed,
 		"heading":  req.Heading,
-	})
+	}
+	// Attach ETA so the customer app can show a live countdown without a
+	// separate GetOrderDetail call on every location tick.
+	if order, err := s.orderRepo.GetOrderByID(req.OrderID); err == nil && order != nil {
+		speedStr, _ := s.configRepo.GetConfig(domain.ConfigAvgSpeedKmh)
+		kmh, _ := strconv.ParseFloat(speedStr, 64)
+		if kmh <= 0 {
+			kmh = 20
+		}
+		rLat, rLng := req.Lat, req.Lng
+		if order.Status == "CLAIMED" {
+			toPickup := haversineKm(rLat, rLng, order.PickupLat, order.PickupLng)
+			toDrop := haversineKm(order.PickupLat, order.PickupLng, order.DropLat, order.DropLng)
+			wsPayload["eta_pickup_minutes"] = int(math.Ceil(toPickup / kmh * 60))
+			wsPayload["eta_delivery_minutes"] = int(math.Ceil((toPickup + toDrop) / kmh * 60))
+		} else if order.Status == "PICKED_UP" {
+			toDrop := haversineKm(rLat, rLng, order.DropLat, order.DropLng)
+			wsPayload["eta_delivery_minutes"] = int(math.Ceil(toDrop / kmh * 60))
+		}
+	}
+	payload, _ := json.Marshal(wsPayload)
 	s.hub.SendToUser(customerID, ws.Message{Type: "RIDER_LOCATION_UPDATE", Payload: payload})
 	return nil
 }

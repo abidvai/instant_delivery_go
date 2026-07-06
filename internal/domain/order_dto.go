@@ -42,9 +42,11 @@ type OrderHistoryItemDTO struct {
 	AssignedAt      *time.Time       `json:"assigned_at,omitempty"`
 	CreatedAt       time.Time        `json:"created_at"`
 	UpdatedAt       time.Time        `json:"updated_at"`
-	RiderRating     *float64         `json:"rider_rating,omitempty"`
-	RiderReview     string           `json:"rider_review,omitempty"`
-	Partner         *OrderPartnerDTO `json:"partner,omitempty"`
+	RiderRating         *float64         `json:"rider_rating,omitempty"`
+	RiderReview         string           `json:"rider_review,omitempty"`
+	ETAPickupMinutes    *int             `json:"eta_pickup_minutes,omitempty"`   // minutes until rider reaches pickup (CLAIMED only)
+	ETADeliveryMinutes  *int             `json:"eta_delivery_minutes,omitempty"` // minutes until parcel reaches customer
+	Partner             *OrderPartnerDTO `json:"partner,omitempty"`
 }
 
 type OrderPartnerDTO struct {

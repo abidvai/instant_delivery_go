@@ -157,6 +157,16 @@ func (s *OrderService) CreateOrder(customerID string, req *domain.CreateOrderReq
 	return order, nil
 }
 
+// etaMinutes returns estimated travel time in whole minutes given a distance in km
+// and a speed in km/h. Returns nil when inputs are zero (location unknown).
+func etaMinutes(distKm, speedKmh float64) *int {
+	if distKm == 0 || speedKmh == 0 {
+		return nil
+	}
+	mins := int(math.Ceil(distKm / speedKmh * 60))
+	return &mins
+}
+
 // haversineKm returns the great-circle distance between two lat/lng points in km.
 func haversineKm(lat1, lng1, lat2, lng2 float64) float64 {
 	const earthRadiusKm = 6371.0
@@ -1180,6 +1190,25 @@ func (s *OrderService) GetOrderDetail(requesterID string, orderID string) (*doma
 			if order.Status == "CLAIMED" || order.Status == "PICKED_UP" {
 				item.Partner.CurrentLat = rider.CurrentLat
 				item.Partner.CurrentLng = rider.CurrentLng
+
+				// ETA — only meaningful when rider location is known.
+				if rider.CurrentLat != 0 || rider.CurrentLng != 0 {
+					speedStr, _ := s.configRepo.GetConfig(domain.ConfigAvgSpeedKmh)
+					speed, _ := strconv.ParseFloat(speedStr, 64)
+					if speed <= 0 {
+						speed = 20
+					}
+					rLat, rLng := rider.CurrentLat, rider.CurrentLng
+					if order.Status == "CLAIMED" {
+						toPickup := haversineKm(rLat, rLng, order.PickupLat, order.PickupLng)
+						toDropFromPickup := haversineKm(order.PickupLat, order.PickupLng, order.DropLat, order.DropLng)
+						item.ETAPickupMinutes = etaMinutes(toPickup, speed)
+						item.ETADeliveryMinutes = etaMinutes(toPickup+toDropFromPickup, speed)
+					} else { // PICKED_UP
+						toDrop := haversineKm(rLat, rLng, order.DropLat, order.DropLng)
+						item.ETADeliveryMinutes = etaMinutes(toDrop, speed)
+					}
+				}
 			}
 		}
 	}

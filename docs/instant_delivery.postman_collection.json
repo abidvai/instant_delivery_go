@@ -1,0 +1,840 @@
+{
+  "info": {
+    "name": "Instant Delivery API",
+    "_postman_id": "instant-delivery-go",
+    "description": "Full API reference for Instant Delivery Go backend",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8080", "type": "string" },
+    { "key": "access_token", "value": "", "type": "string" },
+    { "key": "refresh_token", "value": "", "type": "string" },
+    { "key": "order_id", "value": "", "type": "string" },
+    { "key": "phone", "value": "+8801700000001", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Signup",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/user/auth/signup", "host": ["{{base_url}}"], "path": ["api","user","auth","signup"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Test User\",\n  \"phone\": \"{{phone}}\",\n  \"email\": \"test@example.com\",\n  \"password\": \"password123\",\n  \"role\": \"customer\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Verify Phone (OTP)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var res = pm.response.json();",
+                  "if (res.data && res.data.access_token) {",
+                  "  pm.collectionVariables.set('access_token', res.data.access_token);",
+                  "  pm.collectionVariables.set('refresh_token', res.data.refresh_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/user/auth/verify-phone", "host": ["{{base_url}}"], "path": ["api","user","auth","verify-phone"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{phone}}\",\n  \"otp\": \"1234\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var res = pm.response.json();",
+                  "if (res.data && res.data.access_token) {",
+                  "  pm.collectionVariables.set('access_token', res.data.access_token);",
+                  "  pm.collectionVariables.set('refresh_token', res.data.refresh_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/user/auth/login", "host": ["{{base_url}}"], "path": ["api","user","auth","login"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{phone}}\",\n  \"password\": \"password123\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Refresh Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var res = pm.response.json();",
+                  "if (res.data && res.data.access_token) {",
+                  "  pm.collectionVariables.set('access_token', res.data.access_token);",
+                  "  pm.collectionVariables.set('refresh_token', res.data.refresh_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/user/auth/refresh", "host": ["{{base_url}}"], "path": ["api","user","auth","refresh"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/user/auth/logout", "host": ["{{base_url}}"], "path": ["api","user","auth","logout"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Google Sign-In",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var res = pm.response.json();",
+                  "if (res.data && res.data.access_token) {",
+                  "  pm.collectionVariables.set('access_token', res.data.access_token);",
+                  "  pm.collectionVariables.set('refresh_token', res.data.refresh_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/user/auth/google", "host": ["{{base_url}}"], "path": ["api","user","auth","google"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_token\": \"<Firebase ID token>\",\n  \"phone\": \"{{phone}}\",\n  \"role\": \"customer\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Forgot Password",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/user/auth/forgot-password", "host": ["{{base_url}}"], "path": ["api","user","auth","forgot-password"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{phone}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Verify Reset OTP",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/user/auth/verify-reset-otp", "host": ["{{base_url}}"], "path": ["api","user","auth","verify-reset-otp"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{phone}}\",\n  \"otp\": \"1234\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Reset Password",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/api/user/auth/reset-password", "host": ["{{base_url}}"], "path": ["api","user","auth","reset-password"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{phone}}\",\n  \"new_password\": \"newpassword123\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "User",
+      "item": [
+        {
+          "name": "Get Profile",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/user/me", "host": ["{{base_url}}"], "path": ["api","user","me"] }
+          }
+        },
+        {
+          "name": "Update Profile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/user/me", "host": ["{{base_url}}"], "path": ["api","user","me"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Updated Name\",\n  \"profile_photo\": \"https://cdn.example.com/photo.jpg\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Change Password",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/user/me/password", "host": ["{{base_url}}"], "path": ["api","user","me","password"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"oldpassword123\",\n  \"new_password\": \"newpassword123\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Register FCM Device Token",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/user/device-token", "host": ["{{base_url}}"], "path": ["api","user","device-token"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"<FCM device token>\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Remove FCM Device Token",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/user/device-token", "host": ["{{base_url}}"], "path": ["api","user","device-token"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"<FCM device token>\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Addresses",
+      "item": [
+        {
+          "name": "List Addresses",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/user/addresses", "host": ["{{base_url}}"], "path": ["api","user","addresses"] }
+          }
+        },
+        {
+          "name": "Create Address",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/user/addresses", "host": ["{{base_url}}"], "path": ["api","user","addresses"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"Home\",\n  \"address_line\": \"123 Gulshan Ave\",\n  \"area\": \"Gulshan\",\n  \"city\": \"Dhaka\",\n  \"latitude\": 23.7937,\n  \"longitude\": 90.4066,\n  \"is_default\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Update Address",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/user/addresses/:id", "host": ["{{base_url}}"], "path": ["api","user","addresses",":id"], "variable": [{ "key": "id", "value": "<address_id>" }] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"Office\",\n  \"address_line\": \"456 Banani Road\",\n  \"area\": \"Banani\",\n  \"city\": \"Dhaka\",\n  \"latitude\": 23.7935,\n  \"longitude\": 90.4043\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Address",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/user/addresses/:id", "host": ["{{base_url}}"], "path": ["api","user","addresses",":id"], "variable": [{ "key": "id", "value": "<address_id>" }] }
+          }
+        },
+        {
+          "name": "Set Default Address",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/user/addresses/:id/default", "host": ["{{base_url}}"], "path": ["api","user","addresses",":id","default"], "variable": [{ "key": "id", "value": "<address_id>" }] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notifications",
+      "item": [
+        {
+          "name": "List Notifications",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/user/notifications?limit=20&offset=0",
+              "host": ["{{base_url}}"], "path": ["api","user","notifications"],
+              "query": [{ "key": "limit", "value": "20" }, { "key": "offset", "value": "0" }]
+            }
+          }
+        },
+        {
+          "name": "Unread Count",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/user/notifications/unread-count", "host": ["{{base_url}}"], "path": ["api","user","notifications","unread-count"] }
+          }
+        },
+        {
+          "name": "Mark All as Read",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/user/notifications/read-all", "host": ["{{base_url}}"], "path": ["api","user","notifications","read-all"] }
+          }
+        },
+        {
+          "name": "Mark Single as Read",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/user/notifications/:id/read", "host": ["{{base_url}}"], "path": ["api","user","notifications",":id","read"], "variable": [{ "key": "id", "value": "<notification_id>" }] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Orders",
+      "item": [
+        {
+          "name": "Create Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var res = pm.response.json();",
+                  "if (res.data && res.data.id) {",
+                  "  pm.collectionVariables.set('order_id', res.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/orders", "host": ["{{base_url}}"], "path": ["api","orders"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pickup_lat\": 23.7937,\n  \"pickup_lng\": 90.4066,\n  \"drop_lat\": 23.7800,\n  \"drop_lng\": 90.4200,\n  \"parcel_type\": \"document\",\n  \"weight\": 0.5,\n  \"description\": \"Laptop bag\",\n  \"payment_method\": \"COD\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Get Order",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/orders/{{order_id}}", "host": ["{{base_url}}"], "path": ["api","orders","{{order_id}}"] }
+          }
+        },
+        {
+          "name": "Order History (Customer)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/orders/history?status=completed&limit=10&offset=0",
+              "host": ["{{base_url}}"], "path": ["api","orders","history"],
+              "query": [{ "key": "status", "value": "completed" }, { "key": "limit", "value": "10" }, { "key": "offset", "value": "0" }]
+            }
+          }
+        },
+        {
+          "name": "Get Order Events",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/orders/{{order_id}}/events", "host": ["{{base_url}}"], "path": ["api","orders","{{order_id}}","events"] }
+          }
+        },
+        {
+          "name": "Get Rider Location (REST fallback)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/orders/{{order_id}}/rider-location", "host": ["{{base_url}}"], "path": ["api","orders","{{order_id}}","rider-location"] }
+          }
+        },
+        {
+          "name": "Claim Order (Rider)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/orders/{{order_id}}/claim", "host": ["{{base_url}}"], "path": ["api","orders","{{order_id}}","claim"] }
+          }
+        },
+        {
+          "name": "Reject Order Offer (Rider)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/orders/{{order_id}}/reject", "host": ["{{base_url}}"], "path": ["api","orders","{{order_id}}","reject"] }
+          }
+        },
+        {
+          "name": "Cancel Order",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/orders/{{order_id}}/cancel", "host": ["{{base_url}}"], "path": ["api","orders","{{order_id}}","cancel"] }
+          }
+        },
+        {
+          "name": "Rate Rider",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/orders/{{order_id}}/rate", "host": ["{{base_url}}"], "path": ["api","orders","{{order_id}}","rate"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": 5,\n  \"review\": \"Fast and professional!\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payments",
+      "item": [
+        {
+          "name": "Initiate Payment (Digital)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/orders/{{order_id}}/pay", "host": ["{{base_url}}"], "path": ["api","orders","{{order_id}}","pay"] }
+          }
+        },
+        {
+          "name": "Get Payment Status",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/orders/{{order_id}}/payment", "host": ["{{base_url}}"], "path": ["api","orders","{{order_id}}","payment"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Rider",
+      "item": [
+        {
+          "name": "Apply for Verification",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/rider/apply-verification", "host": ["{{base_url}}"], "path": ["api","rider","apply-verification"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nid_number\": \"1234567890\",\n  \"nid_file_url\": \"https://cdn.example.com/nid.jpg\",\n  \"license_number\": \"DL-1234\",\n  \"driving_license_file_url\": \"https://cdn.example.com/dl.jpg\",\n  \"vehicle_info_file_url\": \"https://cdn.example.com/vehicle.jpg\",\n  \"vehicle_type\": \"motorcycle\",\n  \"brand\": \"Honda\",\n  \"model\": \"CB150R\",\n  \"plate_number\": \"DHAKA-12-3456\",\n  \"fuel_type\": \"petrol\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Get Rider Profile",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/rider/profile", "host": ["{{base_url}}"], "path": ["api","rider","profile"] }
+          }
+        },
+        {
+          "name": "Update Rider Profile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/rider/profile", "host": ["{{base_url}}"], "path": ["api","rider","profile"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehicle_plate\": \"DHAKA-12-9999\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Set Online Status",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/rider/status", "host": ["{{base_url}}"], "path": ["api","rider","status"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_online\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Update Location",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/rider/location", "host": ["{{base_url}}"], "path": ["api","rider","location"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lat\": 23.7937,\n  \"lng\": 90.4066,\n  \"speed\": 30,\n  \"heading\": 180\n}"
+            }
+          }
+        },
+        {
+          "name": "Order History (Rider)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/rider/orders/history?status=completed&limit=10&offset=0",
+              "host": ["{{base_url}}"], "path": ["api","rider","orders","history"],
+              "query": [{ "key": "status", "value": "completed" }, { "key": "limit", "value": "10" }, { "key": "offset", "value": "0" }]
+            }
+          }
+        },
+        {
+          "name": "Confirm Pickup",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/rider/orders/{{order_id}}/pickup", "host": ["{{base_url}}"], "path": ["api","rider","orders","{{order_id}}","pickup"] }
+          }
+        },
+        {
+          "name": "Generate Delivery OTP",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/rider/orders/{{order_id}}/generate-otp", "host": ["{{base_url}}"], "path": ["api","rider","orders","{{order_id}}","generate-otp"] }
+          }
+        },
+        {
+          "name": "Verify Delivery OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/rider/orders/{{order_id}}/verify-otp", "host": ["{{base_url}}"], "path": ["api","rider","orders","{{order_id}}","verify-otp"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"otp\": \"1234\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Drop Order",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/rider/orders/{{order_id}}/drop", "host": ["{{base_url}}"], "path": ["api","rider","orders","{{order_id}}","drop"] }
+          }
+        },
+        {
+          "name": "Get Active Route",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/rider/route", "host": ["{{base_url}}"], "path": ["api","rider","route"] }
+          }
+        },
+        {
+          "name": "Arrive at Route Stop",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/rider/route/stops/:stop_id/arrive", "host": ["{{base_url}}"], "path": ["api","rider","route","stops",":stop_id","arrive"], "variable": [{ "key": "stop_id", "value": "<stop_id>" }] }
+          }
+        },
+        {
+          "name": "Get My Documents",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/rider/documents", "host": ["{{base_url}}"], "path": ["api","rider","documents"] }
+          }
+        },
+        {
+          "name": "Re-upload Document",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/rider/documents/:doc_id", "host": ["{{base_url}}"], "path": ["api","rider","documents",":doc_id"], "variable": [{ "key": "doc_id", "value": "<doc_id>" }] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"file_url\": \"https://cdn.example.com/new-nid.jpg\",\n  \"document_number\": \"9876543210\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Earnings History",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/rider/earnings?limit=20&offset=0",
+              "host": ["{{base_url}}"], "path": ["api","rider","earnings"],
+              "query": [{ "key": "limit", "value": "20" }, { "key": "offset", "value": "0" }]
+            }
+          }
+        },
+        {
+          "name": "Earnings Summary",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/rider/earnings/summary", "host": ["{{base_url}}"], "path": ["api","rider","earnings","summary"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "WebSocket",
+      "item": [
+        {
+          "name": "Get WS Ticket",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/ws-ticket", "host": ["{{base_url}}"], "path": ["api","ws-ticket"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        {
+          "name": "Pending Riders",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/riders/pending", "host": ["{{base_url}}"], "path": ["api","admin","riders","pending"] }
+          }
+        },
+        {
+          "name": "Review Document",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/admin/riders/:id/documents/:doc_id", "host": ["{{base_url}}"], "path": ["api","admin","riders",":id","documents",":doc_id"], "variable": [{ "key": "id", "value": "<user_id>" }, { "key": "doc_id", "value": "<doc_id>" }] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"approved\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Verify Rider",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/admin/riders/:id/verify", "host": ["{{base_url}}"], "path": ["api","admin","riders",":id","verify"], "variable": [{ "key": "id", "value": "<user_id>" }] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"verified\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Users",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/admin/users?role=rider&status=active&limit=10&offset=0",
+              "host": ["{{base_url}}"], "path": ["api","admin","users"],
+              "query": [{ "key": "role", "value": "rider" }, { "key": "status", "value": "active" }, { "key": "limit", "value": "10" }, { "key": "offset", "value": "0" }]
+            }
+          }
+        },
+        {
+          "name": "Get User Detail",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/users/:id", "host": ["{{base_url}}"], "path": ["api","admin","users",":id"], "variable": [{ "key": "id", "value": "<user_id>" }] }
+          }
+        },
+        {
+          "name": "Update User Status",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/admin/users/:id/status", "host": ["{{base_url}}"], "path": ["api","admin","users",":id","status"], "variable": [{ "key": "id", "value": "<user_id>" }] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"suspended\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Get Configs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/configs", "host": ["{{base_url}}"], "path": ["api","admin","configs"] }
+          }
+        },
+        {
+          "name": "Update Config",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/api/admin/configs/:key", "host": ["{{base_url}}"], "path": ["api","admin","configs",":key"], "variable": [{ "key": "key", "value": "base_fare_bdt" }] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": \"50\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Analytics Overview",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/analytics/overview", "host": ["{{base_url}}"], "path": ["api","admin","analytics","overview"] }
+          }
+        },
+        {
+          "name": "Analytics Orders Timeseries",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/admin/analytics/orders-timeseries?days=7",
+              "host": ["{{base_url}}"], "path": ["api","admin","analytics","orders-timeseries"],
+              "query": [{ "key": "days", "value": "7" }]
+            }
+          }
+        },
+        {
+          "name": "Top Riders",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/admin/analytics/top-riders?limit=10",
+              "host": ["{{base_url}}"], "path": ["api","admin","analytics","top-riders"],
+              "query": [{ "key": "limit", "value": "10" }]
+            }
+          }
+        },
+        {
+          "name": "Audit Logs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/admin/audit-logs?limit=20&offset=0",
+              "host": ["{{base_url}}"], "path": ["api","admin","audit-logs"],
+              "query": [{ "key": "limit", "value": "20" }, { "key": "offset", "value": "0" }]
+            }
+          }
+        },
+        {
+          "name": "Order Location History",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/orders/{{order_id}}/location-history", "host": ["{{base_url}}"], "path": ["api","admin","orders","{{order_id}}","location-history"] }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -57,8 +57,17 @@ type ForgotPasswordRequest struct {
 	Phone string `json:"phone" binding:"required"`
 }
 
+type VerifyResetOTPRequest struct {
+	Phone string `json:"phone" binding:"required"`
+	OTP   string `json:"otp" binding:"required,len=4"`
+}
+
 type ResetPasswordRequest struct {
 	Phone       string `json:"phone" binding:"required"`
-	OTP         string `json:"otp" binding:"required,len=4"`
 	NewPassword string `json:"new_password" binding:"required,min=6"`
+}
+
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password" binding:"required"`
+	NewPassword     string `json:"new_password" binding:"required,min=6"`
 }

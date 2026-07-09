@@ -40,7 +40,26 @@ func (s *AuthService) Signup(req *domain.SignupRequest) (map[string]string, erro
 		return nil, err
 	}
 	if existing != nil {
-		return nil, errors.New("phone number already registered")
+		// Allow re-signup only if the account is still unverified — acts as OTP resend.
+		if existing.IsPhoneVerified {
+			return nil, errors.New("phone number already registered")
+		}
+		// Unverified account: resend OTP without creating a new user.
+		code, err := otp.Generate("signup:" + req.Phone)
+		if err != nil {
+			return nil, fmt.Errorf("failed to generate OTP: %w", err)
+		}
+		message := fmt.Sprintf(
+			"[Instant Delivery] Your verification code is: %s\nValid for 10 minutes. Do not share this code.",
+			code,
+		)
+		if err := sms.Send(req.Phone, message); err != nil {
+			fmt.Printf("[WARN] OTP resent for %s but SMS failed: %v\n", req.Phone, err)
+		}
+		return map[string]string{
+			"message": "OTP resent. Please verify your phone number.",
+			"phone":   req.Phone,
+		}, nil
 	}
 
 	// 2. Hash password
@@ -331,8 +350,10 @@ func (s *AuthService) ForgotPassword(phone string) error {
 	return nil
 }
 
-// ResetPassword verifies the OTP and sets a new password.
-func (s *AuthService) ResetPassword(req *domain.ResetPasswordRequest) error {
+// VerifyResetOTP validates the password-reset OTP and marks the phone as
+// reset-verified in Redis for 10 minutes. The client must then call ResetPassword
+// within that window.
+func (s *AuthService) VerifyResetOTP(req *domain.VerifyResetOTPRequest) error {
 	user, err := s.userRepo.GetUserByPhone(req.Phone)
 	if err != nil {
 		return err
@@ -346,7 +367,59 @@ func (s *AuthService) ResetPassword(req *domain.ResetPasswordRequest) error {
 		return err
 	}
 	if !valid {
-		return errors.New("incorrect OTP")
+		return errors.New("incorrect or expired OTP")
+	}
+
+	key := "reset_verified:" + req.Phone
+	return sharedredis.Client.Set(context.Background(), key, "1", 10*time.Minute).Err()
+}
+
+// ResetPassword sets a new password. Requires prior VerifyResetOTP call.
+func (s *AuthService) ResetPassword(req *domain.ResetPasswordRequest) error {
+	key := "reset_verified:" + req.Phone
+	val, err := sharedredis.Client.Get(context.Background(), key).Result()
+	if err != nil || val != "1" {
+		return errors.New("OTP not verified — please verify your OTP first")
+	}
+
+	user, err := s.userRepo.GetUserByPhone(req.Phone)
+	if err != nil {
+		return err
+	}
+	if user == nil {
+		return errors.New("no account found with this phone number")
+	}
+
+	hashed, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return errors.New("failed to hash password")
+	}
+
+	user.Password = string(hashed)
+	if err := s.userRepo.UpdateUser(user); err != nil {
+		return err
+	}
+
+	sharedredis.Client.Del(context.Background(), key)
+	return nil
+}
+
+// ChangePassword verifies the current password and sets a new one.
+// Requires an authenticated user (userID from JWT).
+func (s *AuthService) ChangePassword(userID string, req *domain.ChangePasswordRequest) error {
+	user, err := s.userRepo.GetUserByID(userID)
+	if err != nil {
+		return err
+	}
+	if user == nil {
+		return errors.New("user not found")
+	}
+	if user.Password == "" {
+		return errors.New("password login is not enabled for this account — use Google Sign-In")
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.CurrentPassword)); err != nil {
+		return errors.New("current password is incorrect")
 	}
 
 	hashed, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)

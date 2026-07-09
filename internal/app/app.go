@@ -128,6 +128,7 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		auth.POST("/logout", a.authHandler.Logout)
 		auth.POST("/google", middleware.RateLimitByIP("google-auth", 10, 5*time.Minute), a.authHandler.GoogleAuth)
 		auth.POST("/forgot-password", middleware.RateLimitByIP("forgot-password", 5, 15*time.Minute), a.authHandler.ForgotPassword)
+		auth.POST("/verify-reset-otp", middleware.RateLimitByIP("verify-reset-otp", 10, 15*time.Minute), a.authHandler.VerifyResetOTP)
 		auth.POST("/reset-password", middleware.RateLimitByIP("reset-password", 10, 15*time.Minute), a.authHandler.ResetPassword)
 	}
 
@@ -137,6 +138,7 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 	{
 		user.GET("/me", a.userHandler.GetProfile)
 		user.PUT("/me", a.userHandler.UpdateProfile)
+		user.PUT("/me/password", a.authHandler.ChangePassword)
 		// FCM device token management
 		user.PUT("/device-token", a.notifHandler.RegisterDeviceToken)
 		user.DELETE("/device-token", a.notifHandler.RemoveDeviceToken)

@@ -29,7 +29,11 @@ func (h *AuthHandler) Signup(c *gin.Context) {
 
 	result, err := h.authService.Signup(&req)
 	if err != nil {
-		response.Error(c, http.StatusConflict, err.Error(), nil)
+		status := http.StatusInternalServerError
+		if err.Error() == "phone number already registered" {
+			status = http.StatusConflict
+		}
+		response.Error(c, status, err.Error(), nil)
 		return
 	}
 
@@ -123,7 +127,25 @@ func (h *AuthHandler) ForgotPassword(c *gin.Context) {
 	response.Success(c, http.StatusOK, "If this phone is registered, an OTP has been sent.", nil)
 }
 
-// ResetPassword verifies the OTP and sets a new password.
+// VerifyResetOTP validates the forgot-password OTP.
+// On success, marks the phone as verified in Redis for 5 minutes.
+// POST /api/user/auth/verify-reset-otp
+func (h *AuthHandler) VerifyResetOTP(c *gin.Context) {
+	var req domain.VerifyResetOTPRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	if err := h.authService.VerifyResetOTP(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "OTP verified. You may now reset your password within 10 minutes.", nil)
+}
+
+// ResetPassword sets a new password. Requires prior VerifyResetOTP call.
 // POST /api/user/auth/reset-password
 func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	var req domain.ResetPasswordRequest
@@ -138,6 +160,33 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	}
 
 	response.Success(c, http.StatusOK, "Password reset successfully. Please log in.", nil)
+}
+
+// ChangePassword updates the password for the authenticated user.
+// PUT /api/user/me/password
+func (h *AuthHandler) ChangePassword(c *gin.Context) {
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	var req domain.ChangePasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	if err := h.authService.ChangePassword(userID.(string), &req); err != nil {
+		status := http.StatusBadRequest
+		if err.Error() == "user not found" {
+			status = http.StatusNotFound
+		}
+		response.Error(c, status, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Password changed successfully", nil)
 }
 
 // Logout revokes a refresh token so it can't be used again to mint new

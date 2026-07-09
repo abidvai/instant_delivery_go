@@ -66,6 +66,26 @@ All responses use this envelope:
 // Response data — same as /verify-phone
 ```
 
+**POST /refresh**
+```json
+// Request
+{ "refresh_token": "eyJ..." }
+
+// Response data
+{
+  "access_token": "eyJ...",
+  "refresh_token": "eyJ...",
+  "valid_till": "2026-07-04T15:30:00+06:00"
+}
+```
+
+**POST /logout**
+```json
+// Request
+{ "refresh_token": "eyJ..." }
+// Response: { "status": "success", "message": "Logged out successfully" }
+```
+
 **POST /forgot-password**
 ```json
 // Request
@@ -278,6 +298,8 @@ When OPEN/PICKED_UP (no partner location after delivery):
   "assigned_at": "...",
   "created_at": "...",
   "updated_at": "...",
+  "eta_pickup_minutes": 4,    // only when status=CLAIMED — minutes until rider reaches pickup
+  "eta_delivery_minutes": 11, // when status=CLAIMED or PICKED_UP — minutes until customer gets parcel
   "partner": {
     "id": "uuid",
     "name": "Flow Rider",
@@ -368,6 +390,8 @@ Fee is 0 if order was OPEN. Non-zero if cancelled after rider assigned and cance
 | POST | `/orders/:order_id/drop` | Emergency: abandon order (re-opens it) |
 | GET | `/route` | Get active batch route |
 | PUT | `/route/stops/:stop_id/arrive` | Mark route stop as arrived |
+| GET | `/earnings` | Paginated earning history — `?limit=20&offset=0` |
+| GET | `/earnings/summary` | Lifetime earning totals + wallet balance |
 
 **POST /apply-verification**
 ```json
@@ -448,6 +472,40 @@ Fee is 0 if order was OPEN. Non-zero if cancelled after rider assigned and cance
 // Request
 { "otp": "1234" }
 ```
+
+**GET /earnings — response data**
+```json
+{
+  "earnings": [
+    {
+      "id": "uuid",
+      "order_id": "uuid",
+      "base_amount": 64.5,
+      "platform_fee": 12.9,
+      "net_earnings": 51.6,
+      "status": "settled",
+      "earned_at": "2026-07-08T14:22:00Z"
+    }
+  ],
+  "total": 12,
+  "limit": 20,
+  "offset": 0
+}
+```
+
+**GET /earnings/summary — response data**
+```json
+{
+  "total_gross_bdt": 5000,
+  "total_platform_fee": 1000,
+  "total_net_bdt": 4000,
+  "wallet_balance": 3200
+}
+```
+- `total_gross_bdt` — sum of all order prices before fee deduction
+- `total_platform_fee` — platform's share (default 20%, admin-configurable via `platform_fee_percent`)
+- `total_net_bdt` — what the rider actually earned
+- `wallet_balance` — current wallet balance (increases with each delivery, not yet withdrawn)
 
 ---
 
@@ -555,6 +613,8 @@ Same as users list but each item includes:
 | `max_cancels_per_week` | 3 | Max fee-free cancellations per customer per week |
 | `max_concurrent_orders` | 5 | Max simultaneous active orders per rider |
 | `route_proximity_meters` | 500 | Batch route proximity threshold (meters) |
+| `avg_speed_kmh` | 20 | Average city speed used for ETA calculation (km/h) |
+| `platform_fee_percent` | 20 | Platform's cut of each delivery (%), rider gets the rest |
 
 **GET /analytics/overview — response data**
 ```json
@@ -632,7 +692,11 @@ Same as users list but each item includes:
 | POST | `/api/payments/fail` | — (SSLCommerz) | Browser redirect after failed payment |
 | POST | `/api/payments/cancel` | — (SSLCommerz) | Browser redirect when user cancels |
 
-Only applicable for orders with `payment_method: "digital"`.
+**Payment statuses:** `NONE` (COD) | `PENDING` → `PAID` | `FAILED` | `CANCELLED` | `COLLECTED` (COD after delivery)
+
+**COD flow:** No payment API needed. Rider collects cash at the door. On `POST /rider/orders/:id/verify-otp`, the backend automatically credits the rider's wallet (80% of order price) and records a `COLLECTED` payment. Admin configures the split via `platform_fee_percent`.
+
+Only the SSLCommerz flow below is needed for `payment_method: "digital"` orders.
 
 **POST /api/orders/:id/pay — response data**
 ```json
@@ -688,12 +752,35 @@ Customer pays on SSLCommerz page
 ```
 
 **Server → Client**
+
+| Event | Who | Payload |
+|---|---|---|
+| `NEW_ORDER` | all online riders (broadcast) | order fields: `order_id`, `pickup_lat/lng`, `drop_lat/lng`, `price`, `parcel_type`, `payment_method` |
+| `ORDER_OFFER` | specific rider (batch match) | same as `NEW_ORDER` |
+| `ORDER_CLAIMED` | all riders (broadcast) | `{ "order_id": "uuid" }` — remove from available list |
+| `ORDER_CLAIMED_BY_RIDER` | customer | `{ "order_id": "uuid" }` — rider accepted, show tracking UI |
+| `ORDER_PICKED_UP` | customer | `{ "order_id": "uuid" }` — parcel in transit |
+| `ORDER_DELIVERED` | customer | `{ "order_id": "uuid" }` — delivery complete |
+| `ORDER_CANCELLED` | customer and assigned rider | `{ "order_id": "uuid" }` |
+| `DELIVERY_OTP_GENERATED` | customer | `{ "order_id": "uuid", "otp": "1234" }` — show OTP to customer |
+| `RIDER_LOCATION_UPDATE` | customer | `{ "order_id": "uuid", "lat": 23.79, "lng": 90.40, "speed": 30, "heading": 180, "eta_pickup_minutes": 4, "eta_delivery_minutes": 11 }` |
+| `OFFER_EXPIRED` | rider | `{ "order_id": "uuid" }` — offer timed out, remove from UI |
+| `PONG` | sender | — |
+
 ```json
-{ "type": "NEW_ORDER",            "payload": { ...order fields... } }
-{ "type": "ORDER_CLAIMED",        "payload": { "order_id": "uuid" } }
-{ "type": "ORDER_CANCELLED",      "payload": { "order_id": "uuid" } }
-{ "type": "RIDER_LOCATION_UPDATE","payload": { "order_id": "uuid", "lat": 23.79, "lng": 90.40 } }
-{ "type": "DIRECT_ORDER_OFFER",   "payload": { ...order fields... } }
-{ "type": "OFFER_EXPIRED",        "payload": { "order_id": "uuid" } }
-{ "type": "PONG" }
+// Example RIDER_LOCATION_UPDATE
+{
+  "type": "RIDER_LOCATION_UPDATE",
+  "payload": {
+    "order_id": "uuid",
+    "lat": 23.795,
+    "lng": 90.407,
+    "speed": 28,
+    "heading": 135,
+    "eta_pickup_minutes": 4,
+    "eta_delivery_minutes": 11
+  }
+}
 ```
+
+`eta_pickup_minutes` and `eta_delivery_minutes` are present only when a rider has an active order. Update the countdown UI on every `RIDER_LOCATION_UPDATE` ping.

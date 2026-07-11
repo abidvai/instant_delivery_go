@@ -222,3 +222,46 @@ func (h *UserHandler) UpdateUserStatus(c *gin.Context) {
 
 	response.Success(c, http.StatusOK, "User status updated successfully", user)
 }
+
+// UpdateNotificationPreferences saves the user's notification toggles.
+// PUT /api/user/me/notifications
+func (h *UserHandler) UpdateNotificationPreferences(c *gin.Context) {
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+	var req domain.UpdateNotificationPreferencesRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+	prefs, err := h.userService.UpdateNotificationPreferences(userID.(string), &req)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Notification preferences updated", prefs)
+}
+
+// UpdatePreferredPaymentMethod saves the user's default payment method.
+// PUT /api/user/me/payment-method
+func (h *UserHandler) UpdatePreferredPaymentMethod(c *gin.Context) {
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+	var req domain.UpdatePaymentMethodRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+	if err := h.userService.UpdatePreferredPaymentMethod(userID.(string), &req); err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Payment method updated", gin.H{
+		"preferred_payment_method": req.PreferredPaymentMethod,
+	})
+}

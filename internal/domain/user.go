@@ -1,10 +1,49 @@
 package domain
 
 import (
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+// NotificationPreferences stores per-user notification toggles.
+type NotificationPreferences struct {
+	OrderUpdates bool `json:"order_updates"`
+	Promotions   bool `json:"promotions"`
+	SMSAlerts    bool `json:"sms_alerts"`
+}
+
+func DefaultNotificationPreferences() NotificationPreferences {
+	return NotificationPreferences{OrderUpdates: true, Promotions: false, SMSAlerts: true}
+}
+
+func (n *NotificationPreferences) Scan(value interface{}) error {
+	var b []byte
+	switch v := value.(type) {
+	case []byte:
+		b = v
+	case string:
+		b = []byte(v)
+	case nil:
+		*n = DefaultNotificationPreferences()
+		return nil
+	default:
+		return fmt.Errorf("cannot scan %T into NotificationPreferences", value)
+	}
+	if len(b) == 0 || string(b) == "{}" {
+		*n = DefaultNotificationPreferences()
+		return nil
+	}
+	return json.Unmarshal(b, n)
+}
+
+func (n NotificationPreferences) Value() (driver.Value, error) {
+	b, err := json.Marshal(n)
+	return string(b), err
+}
 
 type Role string
 
@@ -26,9 +65,11 @@ type User struct {
 	VerificationStatus string         `gorm:"type:varchar;default:'unverified';index" json:"verification_status"`
 	ProfilePhoto       string         `gorm:"type:varchar" json:"profile_photo"`
 	Status             string         `gorm:"type:varchar;default:'active'" json:"status"`
-	Role               Role           `gorm:"type:varchar;not null;index" json:"role"`
-	CreatedAt          time.Time      `gorm:"autoCreateTime" json:"created_at"`
-	UpdatedAt          time.Time      `gorm:"autoUpdateTime" json:"updated_at"`
+	Role                    Role                     `gorm:"type:varchar;not null;index" json:"role"`
+	PreferredPaymentMethod  string                   `gorm:"type:varchar;default:'COD'" json:"preferred_payment_method"`
+	NotificationPreferences NotificationPreferences  `gorm:"type:jsonb;default:'{}'" json:"notification_preferences"`
+	CreatedAt               time.Time                `gorm:"autoCreateTime" json:"created_at"`
+	UpdatedAt               time.Time                `gorm:"autoUpdateTime" json:"updated_at"`
 
 	Addresses []Address       `gorm:"foreignKey:UserID" json:"addresses,omitempty"`
 	Documents []RiderDocument `gorm:"foreignKey:UserID" json:"documents,omitempty"`

@@ -18,6 +18,8 @@ import (
 	sharedredis "instant_delivery_go/pkg/redis"
 	"instant_delivery_go/pkg/sms"
 
+	"instant_delivery_go/pkg/barikoi"
+
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -130,7 +132,7 @@ func (s *OrderService) CreateOrder(customerID string, req *domain.CreateOrderReq
 		}
 	}
 
-	distKm := haversineKm(req.PickupLat, req.PickupLng, req.DropLat, req.DropLng)
+	distKm := roadDistanceKm(req.PickupLat, req.PickupLng, req.DropLat, req.DropLng)
 	baseFare, _ := strconv.ParseFloat(func() string {
 		v, _ := s.configRepo.GetConfig(domain.ConfigBaseFareBDT)
 		if v == "" {
@@ -167,6 +169,16 @@ func etaMinutes(distKm, speedKmh float64) *int {
 	}
 	mins := int(math.Ceil(distKm / speedKmh * 60))
 	return &mins
+}
+
+// roadDistanceKm returns the actual road distance via Barikoi routing API.
+// Falls back to haversine if Barikoi is unavailable.
+func roadDistanceKm(lat1, lng1, lat2, lng2 float64) float64 {
+	route, err := barikoi.RouteDistance(lat1, lng1, lat2, lng2)
+	if err != nil {
+		return haversineKm(lat1, lng1, lat2, lng2)
+	}
+	return route.DistanceMeters / 1000
 }
 
 // haversineKm returns the great-circle distance between two lat/lng points in km.
@@ -463,7 +475,7 @@ func (s *OrderService) GenerateDeliveryOTP(riderUserID string, orderID string) e
 	}
 
 	message := fmt.Sprintf(
-		"[Instant Delivery] Your delivery OTP is: %s\nShare this code with your rider to confirm receipt. Valid for 10 minutes.",
+		"[Instant Delivery] Your delivery OTP is: %s\nShare this code with your rider to confirm order. Valid for 10 minutes.",
 		code,
 	)
 	if err := sms.Send(customerPhone, message); err != nil {
@@ -1760,4 +1772,3 @@ func (s *OrderService) broadcastOrderCancelled(orderID string) {
 	payload, _ := json.Marshal(map[string]string{"order_id": orderID})
 	s.hub.BroadcastToRiders(ws.Message{Type: "ORDER_CANCELLED", Payload: payload})
 }
-

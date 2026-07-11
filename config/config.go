@@ -24,8 +24,12 @@ func ConnectDB() {
 	dbURL := os.Getenv("DATABASE_URL")
 	var db *gorm.DB
 	if dbURL != "" {
-		// DATABASE_URL should include sslmode if required (e.g. sslmode=require)
-		db, err = gorm.Open(postgres.Open(dbURL), &gorm.Config{})
+		// Neon uses PgBouncer pooling — disable prepared statements to avoid
+		// "cached plan must not change result type" errors after schema migrations.
+		db, err = gorm.Open(postgres.New(postgres.Config{
+			DSN:                  dbURL,
+			PreferSimpleProtocol: true,
+		}), &gorm.Config{})
 	} else {
 		// Build DSN from individual env vars for local/dev use
 		dsn := fmt.Sprintf("host=%s user=%s dbname=%s port=%s sslmode=disable TimeZone=Asia/Dhaka",

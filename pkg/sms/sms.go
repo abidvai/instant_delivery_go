@@ -9,46 +9,39 @@ import (
 	"strings"
 )
 
-// Send sends an SMS to the given phone number with the given message.
-// It uses Twilio if TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM are set.
-// Otherwise, it logs to stdout (useful for local development).
-func Send(to, message string) error {
-	accountSID := os.Getenv("TWILIO_ACCOUNT_SID")
-	authToken := os.Getenv("TWILIO_AUTH_TOKEN")
-	from := os.Getenv("TWILIO_FROM")
+type alphaSMSResponse struct {
+	Error int    `json:"error"`
+	Msg   string `json:"msg"`
+}
 
-	// Dev mode: just print
-	if accountSID == "" || authToken == "" || from == "" {
+// Send sends an SMS via AlphaSMS (api.sms.net.bd).
+// Requires ALPHASMS_API_KEY env var. Falls back to stdout in dev.
+func Send(to, message string) error {
+	apiKey := os.Getenv("ALPHASMS_API_KEY")
+	if apiKey == "" {
 		fmt.Printf("[SMS DEV] To: %s | Message: %s\n", to, message)
 		return nil
 	}
 
-	apiURL := fmt.Sprintf("https://api.twilio.com/2010-04-01/Accounts/%s/Messages.json", accountSID)
+	// AlphaSMS expects 8801XXXXXXXXX (no leading +)
+	number := strings.TrimPrefix(to, "+")
 
-	data := url.Values{}
-	data.Set("To", to)
-	data.Set("From", from)
-	data.Set("Body", message)
-
-	req, err := http.NewRequest("POST", apiURL, strings.NewReader(data.Encode()))
+	resp, err := http.PostForm("https://api.sms.net.bd/sendsms", url.Values{
+		"api_key": {apiKey},
+		"msg":     {message},
+		"to":      {number},
+	})
 	if err != nil {
-		return fmt.Errorf("failed to create SMS request: %w", err)
-	}
-	req.SetBasicAuth(accountSID, authToken)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	client := &http.Client{}
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("failed to send SMS: %w", err)
+		return fmt.Errorf("alphasms: request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 400 {
-		var result map[string]interface{}
-		json.NewDecoder(resp.Body).Decode(&result)
-		return fmt.Errorf("SMS send failed with status %d: %v", resp.StatusCode, result)
+	var result alphaSMSResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return fmt.Errorf("alphasms: failed to decode response: %w", err)
 	}
-
+	if result.Error != 0 {
+		return fmt.Errorf("alphasms: error %d — %s", result.Error, result.Msg)
+	}
 	return nil
 }

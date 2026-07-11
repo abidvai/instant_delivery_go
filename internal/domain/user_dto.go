@@ -5,6 +5,16 @@ type UpdateProfileRequest struct {
 	ProfilePhoto string `json:"profile_photo"`
 }
 
+type UpdateNotificationPreferencesRequest struct {
+	OrderUpdates bool `json:"order_updates"`
+	Promotions   bool `json:"promotions"`
+	SMSAlerts    bool `json:"sms_alerts"`
+}
+
+type UpdatePaymentMethodRequest struct {
+	PreferredPaymentMethod string `json:"preferred_payment_method" binding:"required,oneof=COD digital"`
+}
+
 // AddressRequest is used for both creating and updating addresses.
 type AddressRequest struct {
 	Label       string  `json:"label"`

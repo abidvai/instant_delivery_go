@@ -9,7 +9,9 @@ import (
 	adminhandler "instant_delivery_go/internal/handler/admin"
 	orderhandler "instant_delivery_go/internal/handler/order"
 	paymenthandler "instant_delivery_go/internal/handler/payment"
+	placeshandler "instant_delivery_go/internal/handler/places"
 	riderhandler "instant_delivery_go/internal/handler/rider"
+	uploadhandler "instant_delivery_go/internal/handler/upload"
 	userhandler "instant_delivery_go/internal/handler/user"
 	"instant_delivery_go/internal/repository"
 	"instant_delivery_go/internal/service"
@@ -132,6 +134,17 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		auth.POST("/reset-password", middleware.RateLimitByIP("reset-password", 10, 15*time.Minute), a.authHandler.ResetPassword)
 	}
 
+	// ── Upload (protected) ────────────────────────────────────────────────────
+	router.POST("/api/upload", middleware.AuthMiddleware(), uploadhandler.Upload)
+
+	// ── Places / Maps (protected) ─────────────────────────────────────────────
+	places := router.Group("/api/places")
+	places.Use(middleware.AuthMiddleware())
+	{
+		places.GET("/search", placeshandler.Search)
+		places.GET("/reverse", placeshandler.Reverse)
+	}
+
 	// ── User (protected) ───────────────────────────────────────────────────────
 	user := router.Group("/api/user")
 	user.Use(middleware.AuthMiddleware())
@@ -139,6 +152,8 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		user.GET("/me", a.userHandler.GetProfile)
 		user.PUT("/me", a.userHandler.UpdateProfile)
 		user.PUT("/me/password", a.authHandler.ChangePassword)
+		user.PUT("/me/notifications", a.userHandler.UpdateNotificationPreferences)
+		user.PUT("/me/payment-method", a.userHandler.UpdatePreferredPaymentMethod)
 		// FCM device token management
 		user.PUT("/device-token", a.notifHandler.RegisterDeviceToken)
 		user.DELETE("/device-token", a.notifHandler.RemoveDeviceToken)

@@ -149,6 +149,39 @@ func (s *UserService) GetUserDetail(userID string) (*domain.User, error) {
 }
 
 // UpdateUserStatus suspends or reactivates any user account (customer,
+// UpdateNotificationPreferences saves the user's notification toggle settings.
+func (s *UserService) UpdateNotificationPreferences(userID string, req *domain.UpdateNotificationPreferencesRequest) (*domain.NotificationPreferences, error) {
+	user, err := s.userRepo.GetUserByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return nil, errors.New("user not found")
+	}
+	user.NotificationPreferences = domain.NotificationPreferences{
+		OrderUpdates: req.OrderUpdates,
+		Promotions:   req.Promotions,
+		SMSAlerts:    req.SMSAlerts,
+	}
+	if err := s.userRepo.UpdateUser(user); err != nil {
+		return nil, err
+	}
+	return &user.NotificationPreferences, nil
+}
+
+// UpdatePreferredPaymentMethod saves the user's default payment choice.
+func (s *UserService) UpdatePreferredPaymentMethod(userID string, req *domain.UpdatePaymentMethodRequest) error {
+	user, err := s.userRepo.GetUserByID(userID)
+	if err != nil {
+		return err
+	}
+	if user == nil {
+		return errors.New("user not found")
+	}
+	user.PreferredPaymentMethod = req.PreferredPaymentMethod
+	return s.userRepo.UpdateUser(user)
+}
+
 // rider, or admin). Suspension is enforced at Login and RefreshToken
 // (internal/service/auth_service.go) — an already-issued access token
 // remains valid until it naturally expires (≤24h), rather than adding a DB

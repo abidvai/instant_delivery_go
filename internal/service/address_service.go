@@ -88,7 +88,5 @@ func (s *AddressService) SetDefault(userID, addressID string) error {
 	if a == nil {
 		return errors.New("address not found")
 	}
-	_ = s.repo.ClearDefault(userID)
-	a.IsDefault = true
-	return s.repo.UpdateAddress(a)
+	return s.repo.SetDefaultAtomic(addressID, userID)
 }

@@ -196,3 +196,16 @@ func (r *UserRepository) GetUserByEmail(email string) (*domain.User, error) {
 	}
 	return &user, nil
 }
+
+// GetSMSOptInPhones returns phone numbers of users who have sms_alerts enabled,
+// batched for large-scale broadcasting.
+func (r *UserRepository) GetSMSOptInPhones(batchSize, offset int) ([]string, error) {
+	var phones []string
+	err := r.db.Model(&domain.User{}).
+		Where("is_phone_verified = true AND status = 'active' AND notification_preferences->>'sms_alerts' = 'true'").
+		Order("created_at ASC").
+		Limit(batchSize).
+		Offset(offset).
+		Pluck("phone", &phones).Error
+	return phones, err
+}

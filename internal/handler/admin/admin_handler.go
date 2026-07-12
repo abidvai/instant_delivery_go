@@ -1,12 +1,15 @@
 package admin
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
 	"instant_delivery_go/pkg/response"
+	"instant_delivery_go/pkg/sms"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -16,10 +19,11 @@ type AdminHandler struct {
 	configRepo    repository.ConfigRepo
 	analyticsRepo repository.AnalyticsRepo
 	auditRepo     repository.AuditLogRepo
+	userRepo      repository.UserRepo
 }
 
-func NewAdminHandler(configRepo repository.ConfigRepo, analyticsRepo repository.AnalyticsRepo, auditRepo repository.AuditLogRepo) *AdminHandler {
-	return &AdminHandler{configRepo: configRepo, analyticsRepo: analyticsRepo, auditRepo: auditRepo}
+func NewAdminHandler(configRepo repository.ConfigRepo, analyticsRepo repository.AnalyticsRepo, auditRepo repository.AuditLogRepo, userRepo repository.UserRepo) *AdminHandler {
+	return &AdminHandler{configRepo: configRepo, analyticsRepo: analyticsRepo, auditRepo: auditRepo, userRepo: userRepo}
 }
 
 // logAction records an admin action for the audit trail. Failures are
@@ -240,4 +244,53 @@ func (h *AdminHandler) GetAuditLogs(c *gin.Context) {
 		"limit":  limit,
 		"offset": offset,
 	})
+}
+
+// BroadcastSMS sends a promotional SMS to all users who have sms_alerts enabled.
+// Runs in the background — returns immediately with a started confirmation.
+// POST /api/admin/broadcast-sms
+func (h *AdminHandler) BroadcastSMS(c *gin.Context) {
+	role, exists := c.Get("role")
+	if !exists || role.(string) != string(domain.RoleAdmin) {
+		response.Error(c, http.StatusForbidden, "Only admin can perform this action", nil)
+		return
+	}
+
+	var req struct {
+		Message string `json:"message" binding:"required,min=5,max=160"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	go func(message string) {
+		const batchSize = 100
+		offset := 0
+		sent := 0
+		failed := 0
+		for {
+			phones, err := h.userRepo.GetSMSOptInPhones(batchSize, offset)
+			if err != nil {
+				fmt.Printf("[BroadcastSMS] DB error at offset %d: %v\n", offset, err)
+				break
+			}
+			if len(phones) == 0 {
+				break
+			}
+			for _, phone := range phones {
+				if err := sms.Send(phone, message); err != nil {
+					fmt.Printf("[BroadcastSMS] failed to send to %s: %v\n", phone, err)
+					failed++
+				} else {
+					sent++
+				}
+			}
+			offset += batchSize
+			time.Sleep(500 * time.Millisecond)
+		}
+		fmt.Printf("[BroadcastSMS] done — sent: %d, failed: %d\n", sent, failed)
+	}(req.Message)
+
+	response.Success(c, http.StatusAccepted, "Broadcast started. SMS will be sent in the background.", nil)
 }

@@ -71,3 +71,19 @@ func (r *AddressRepository) ClearDefault(userID string) error {
 		Where("user_id = ? AND is_default = true", userID).
 		Update("is_default", false).Error
 }
+
+// SetDefaultAtomic clears all defaults and sets the given address as default
+// in a single transaction — prevents two addresses ending up as default under
+// concurrent requests.
+func (r *AddressRepository) SetDefaultAtomic(addressID, userID string) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&domain.Address{}).
+			Where("user_id = ? AND is_default = true", userID).
+			Update("is_default", false).Error; err != nil {
+			return err
+		}
+		return tx.Model(&domain.Address{}).
+			Where("id = ? AND user_id = ?", addressID, userID).
+			Update("is_default", true).Error
+	})
+}

@@ -12,7 +12,7 @@ type UpdateNotificationPreferencesRequest struct {
 }
 
 type UpdatePaymentMethodRequest struct {
-	PreferredPaymentMethod string `json:"preferred_payment_method" binding:"required,oneof=COD digital"`
+	PreferredPaymentMethod string `json:"preferred_payment_method" binding:"required,oneof=COD SSLCOMMERZ"`
 }
 
 // AddressRequest is used for both creating and updating addresses.

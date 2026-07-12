@@ -27,6 +27,7 @@ type UserRepo interface {
 	GetUserByGoogleID(googleID string) (*domain.User, error)
 	GetUserByEmail(email string) (*domain.User, error)
 	GetRiderDocumentsByUserID(userID string) ([]domain.RiderDocument, error)
+	GetSMSOptInPhones(batchSize, offset int) ([]string, error)
 }
 
 // RiderRepo defines all DB operations specific to riders.
@@ -148,6 +149,7 @@ type AddressRepo interface {
 	UpdateAddress(address *domain.Address) error
 	DeleteAddress(id, userID string) error
 	ClearDefault(userID string) error
+	SetDefaultAtomic(addressID, userID string) error
 }
 
 // PaymentRepo manages digital payment records.

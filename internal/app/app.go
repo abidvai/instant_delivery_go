@@ -152,7 +152,7 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		user.GET("/me", a.userHandler.GetProfile)
 		user.PUT("/me", a.userHandler.UpdateProfile)
 		user.PUT("/me/password", a.authHandler.ChangePassword)
-		user.PUT("/me/notifications", a.userHandler.UpdateNotificationPreferences)
+		user.PUT("/me/notification-preferences", a.userHandler.UpdateNotificationPreferences)
 		user.PUT("/me/payment-method", a.userHandler.UpdatePreferredPaymentMethod)
 		// FCM device token management
 		user.PUT("/device-token", a.notifHandler.RegisterDeviceToken)

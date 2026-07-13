@@ -39,22 +39,34 @@ func invalidateNotifCache(userID string) {
 	cache.Delete(keys...)
 }
 
+// NotifType controls which preference gate a notification passes through.
+// "order" → order_updates, "promotion" → promotions, "system" → always sends.
+type NotifType string
+
+const (
+	NotifTypeOrder     NotifType = "order"
+	NotifTypePromotion NotifType = "promotion"
+	NotifTypeSystem    NotifType = "system"
+)
+
 // NotificationService delivers FCM push notifications to user devices and
 // persists every notification to the DB for in-app history.
 type NotificationService struct {
 	msgClient *messaging.Client
 	repo      repository.NotificationRepo
+	userRepo  repository.UserRepo
 	queue     chan pushJob
 }
 
 type pushJob struct {
 	UserID string
+	Type   NotifType
 	Title  string
 	Body   string
 	Data   map[string]string
 }
 
-func NewNotificationService(repo repository.NotificationRepo) (*NotificationService, error) {
+func NewNotificationService(repo repository.NotificationRepo, userRepo repository.UserRepo) (*NotificationService, error) {
 	client, err := firebasepkg.NewMessagingClient()
 	if err != nil {
 		return nil, fmt.Errorf("firebase messaging client: %w", err)
@@ -62,6 +74,7 @@ func NewNotificationService(repo repository.NotificationRepo) (*NotificationServ
 	svc := &NotificationService{
 		msgClient: client,
 		repo:      repo,
+		userRepo:  userRepo,
 		queue:     make(chan pushJob, 1000),
 	}
 	go svc.worker()
@@ -69,12 +82,13 @@ func NewNotificationService(repo repository.NotificationRepo) (*NotificationServ
 }
 
 // Send enqueues a push notification for async delivery. Non-blocking.
-func (s *NotificationService) Send(userID, title, body string, data map[string]string) {
+// notifType controls preference gating — use NotifTypeSystem for critical alerts.
+func (s *NotificationService) Send(userID string, notifType NotifType, title, body string, data map[string]string) {
 	if s == nil {
 		return
 	}
 	select {
-	case s.queue <- pushJob{UserID: userID, Title: title, Body: body, Data: data}:
+	case s.queue <- pushJob{UserID: userID, Type: notifType, Title: title, Body: body, Data: data}:
 	default:
 		fmt.Printf("[WARN] NotificationService: queue full, dropped push for user %s\n", userID)
 	}
@@ -158,6 +172,23 @@ func (s *NotificationService) GetUnreadCount(userID string) (int64, error) {
 func (s *NotificationService) worker() {
 	ctx := context.Background()
 	for job := range s.queue {
+		// Check user notification preferences before sending
+		if job.Type != NotifTypeSystem && s.userRepo != nil {
+			if user, err := s.userRepo.GetUserByID(job.UserID); err == nil && user != nil {
+				prefs := user.NotificationPreferences
+				switch job.Type {
+				case NotifTypeOrder:
+					if !prefs.OrderUpdates {
+						continue
+					}
+				case NotifTypePromotion:
+					if !prefs.Promotions {
+						continue
+					}
+				}
+			}
+		}
+
 		// Save to notification history DB (non-fatal on error)
 		uid, err := uuid.Parse(job.UserID)
 		if err == nil {

@@ -330,7 +330,7 @@ func (h *AdminHandler) BroadcastNotification(c *gin.Context) {
 				break
 			}
 			for _, id := range ids {
-				h.notifService.Send(id, title, body, nil)
+				h.notifService.Send(id, service.NotifTypePromotion, title, body, nil)
 				sent++
 			}
 			offset += batchSize

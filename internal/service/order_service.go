@@ -292,7 +292,7 @@ func (s *OrderService) ClaimOrder(riderUserID string, orderID string) error {
 		Type:    "ORDER_CLAIMED_BY_RIDER",
 		Payload: json.RawMessage(payloadBytes),
 	})
-	s.notifService.Send(order.CustomerID.String(), "Rider Found!", "Your order has been claimed by a rider.",
+	s.notifService.Send(order.CustomerID.String(), NotifTypeOrder, "Rider Found!", "Your order has been claimed by a rider.",
 		map[string]string{"type": "ORDER_CLAIMED", "order_id": orderID})
 
 	// ── Auto-create / append RouteStops ───────────────────────────────
@@ -437,7 +437,7 @@ func (s *OrderService) ConfirmPickup(riderUserID string, orderID string) error {
 		Type:    "ORDER_PICKED_UP",
 		Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s"}`, orderID)),
 	})
-	s.notifService.Send(order.CustomerID.String(), "Order Picked Up", "Your rider has picked up your parcel and is on the way.",
+	s.notifService.Send(order.CustomerID.String(), NotifTypeOrder, "Order Picked Up", "Your rider has picked up your parcel and is on the way.",
 		map[string]string{"type": "ORDER_PICKED_UP", "order_id": orderID})
 	invalidateCustomerHistory(order.CustomerID.String())
 	invalidateRiderHistory(riderUserID)
@@ -487,7 +487,7 @@ func (s *OrderService) GenerateDeliveryOTP(riderUserID string, orderID string) e
 		Type:    "DELIVERY_OTP_GENERATED",
 		Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s","otp":"%s"}`, orderID, code)),
 	})
-	s.notifService.Send(order.CustomerID.String(), "Rider Has Arrived", "Your rider is at the drop location. Check your SMS for the delivery OTP.",
+	s.notifService.Send(order.CustomerID.String(), NotifTypeOrder, "Rider Has Arrived", "Your rider is at the drop location. Check your SMS for the delivery OTP.",
 		map[string]string{"type": "DELIVERY_OTP_GENERATED", "order_id": orderID})
 
 	return nil
@@ -560,7 +560,7 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 		Type:    "ORDER_DELIVERED",
 		Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s"}`, orderID)),
 	})
-	s.notifService.Send(order.CustomerID.String(), "Order Delivered!", "Your parcel has been delivered successfully.",
+	s.notifService.Send(order.CustomerID.String(), NotifTypeOrder, "Order Delivered!", "Your parcel has been delivered successfully.",
 		map[string]string{"type": "ORDER_DELIVERED", "order_id": orderID})
 	// Record payment and credit rider earnings on delivery.
 	if order.PaymentMethod == "COD" {
@@ -981,7 +981,7 @@ func (s *OrderService) offerOrderToRider(order *domain.Order, riderUserID string
 		ExpiresInSeconds: int(offerTimeoutDuration.Seconds()),
 	})
 	s.hub.SendToUser(riderUserID, ws.Message{Type: "ORDER_OFFER", Payload: payload})
-	s.notifService.Send(riderUserID, "New Order Offer", fmt.Sprintf("You have %ds to accept a nearby delivery.", int(offerTimeoutDuration.Seconds())),
+	s.notifService.Send(riderUserID, NotifTypeOrder, "New Order Offer", fmt.Sprintf("You have %ds to accept a nearby delivery.", int(offerTimeoutDuration.Seconds())),
 		map[string]string{"type": "ORDER_OFFER", "order_id": order.ID.String()})
 
 	go func() {
@@ -1046,7 +1046,7 @@ func (s *OrderService) sendNewOrder(order *domain.Order, riderUserIDs []string) 
 	msg := ws.Message{Type: "NEW_ORDER", Payload: payload}
 	for _, riderUserID := range riderUserIDs {
 		s.hub.SendToUser(riderUserID, msg)
-		s.notifService.Send(riderUserID, "New Order Available", "A delivery order is available near you.",
+		s.notifService.Send(riderUserID, NotifTypeOrder, "New Order Available", "A delivery order is available near you.",
 			map[string]string{"type": "NEW_ORDER", "order_id": order.ID.String()})
 	}
 }
@@ -1583,11 +1583,11 @@ func (s *OrderService) CancelOrder(customerID string, orderID string) (cancelFee
 		// Notify rider of compensation.
 		if riderUserID != "" {
 			compMsg := fmt.Sprintf("Order cancelled by customer. You will receive %.0f BDT compensation.", cancelFee)
-			s.notifService.Send(riderUserID, "Order Cancelled — Compensation", compMsg, map[string]string{"order_id": orderID})
+			s.notifService.Send(riderUserID, NotifTypeOrder, "Order Cancelled — Compensation", compMsg, map[string]string{"order_id": orderID})
 		}
 	} else if riderUserID != "" {
 		// Cancelled within window but no fee (e.g., fee=0 config) — still notify rider.
-		s.notifService.Send(riderUserID, "Order Cancelled", "The customer cancelled the order.", map[string]string{"order_id": orderID})
+		s.notifService.Send(riderUserID, NotifTypeOrder, "Order Cancelled", "The customer cancelled the order.", map[string]string{"order_id": orderID})
 	}
 
 	// Notify rider via WebSocket regardless.
@@ -1661,7 +1661,7 @@ func (s *OrderService) DropOrder(riderUserID string, orderID string) error {
 		Type:    "ORDER_DROPPED_BY_RIDER",
 		Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s"}`, orderID)),
 	})
-	s.notifService.Send(order.CustomerID.String(), "Rider Dropped Order", "Your order is being reassigned to another rider.",
+	s.notifService.Send(order.CustomerID.String(), NotifTypeOrder, "Rider Dropped Order", "Your order is being reassigned to another rider.",
 		map[string]string{"type": "ORDER_DROPPED", "order_id": orderID})
 
 	// Re-dispatch the order so it can be batch-offered or re-broadcast
@@ -1776,7 +1776,7 @@ func (s *OrderService) expireStaleOrders() {
 			Type:    "ORDER_EXPIRED",
 			Payload: json.RawMessage(fmt.Sprintf(`{"order_id":"%s"}`, order.ID.String())),
 		})
-		s.notifService.Send(order.CustomerID.String(), "Order Expired", "No rider was available nearby. Please try again.",
+		s.notifService.Send(order.CustomerID.String(), NotifTypeOrder, "Order Expired", "No rider was available nearby. Please try again.",
 			map[string]string{"type": "ORDER_EXPIRED", "order_id": order.ID.String()})
 		invalidateCustomerHistory(order.CustomerID.String())
 		fmt.Printf("[INFO] Order %s expired (no claim in %d min)\n", order.ID, orderTimeoutMinutes)

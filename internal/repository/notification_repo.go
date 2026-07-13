@@ -62,6 +62,14 @@ func (r *NotificationRepository) MarkAllAsRead(userID string) error {
 		Update("is_read", true).Error
 }
 
+func (r *NotificationRepository) DeleteNotification(notifID, userID string) error {
+	return r.db.Where("id = ? AND user_id = ?", notifID, userID).Delete(&domain.Notification{}).Error
+}
+
+func (r *NotificationRepository) DeleteAllNotifications(userID string) error {
+	return r.db.Where("user_id = ?", userID).Delete(&domain.Notification{}).Error
+}
+
 type NotificationRepository struct {
 	db *gorm.DB
 }

@@ -127,6 +127,22 @@ func (s *NotificationService) MarkAllAsRead(userID string) error {
 	return err
 }
 
+func (s *NotificationService) DeleteNotification(notifID, userID string) error {
+	err := s.repo.DeleteNotification(notifID, userID)
+	if err == nil {
+		invalidateNotifCache(userID)
+	}
+	return err
+}
+
+func (s *NotificationService) DeleteAllNotifications(userID string) error {
+	err := s.repo.DeleteAllNotifications(userID)
+	if err == nil {
+		invalidateNotifCache(userID)
+	}
+	return err
+}
+
 // GetUnreadCount returns the count of unread notifications for badge display.
 func (s *NotificationService) GetUnreadCount(userID string) (int64, error) {
 	if v, ok := cache.Get[int64](unreadCountCacheKey(userID)); ok {

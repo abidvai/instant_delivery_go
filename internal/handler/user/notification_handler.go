@@ -119,3 +119,25 @@ func (h *NotificationHandler) GetUnreadCount(c *gin.Context) {
 	}
 	response.Success(c, http.StatusOK, "Unread count fetched", gin.H{"unread_count": count})
 }
+
+// DeleteNotification deletes a single notification.
+// DELETE /api/user/notifications/:id
+func (h *NotificationHandler) DeleteNotification(c *gin.Context) {
+	userID, _ := c.Get("user_id")
+	if err := h.notifService.DeleteNotification(c.Param("id"), userID.(string)); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to delete notification", nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Notification deleted", nil)
+}
+
+// DeleteAllNotifications deletes all notifications for the user.
+// DELETE /api/user/notifications
+func (h *NotificationHandler) DeleteAllNotifications(c *gin.Context) {
+	userID, _ := c.Get("user_id")
+	if err := h.notifService.DeleteAllNotifications(userID.(string)); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to delete notifications", nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "All notifications deleted", nil)
+}

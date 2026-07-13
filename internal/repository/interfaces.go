@@ -140,6 +140,8 @@ type NotificationRepo interface {
 	GetUnreadCount(userID string) (int64, error)
 	MarkAsRead(notifID, userID string) error
 	MarkAllAsRead(userID string) error
+	DeleteNotification(notifID, userID string) error
+	DeleteAllNotifications(userID string) error
 }
 
 // AddressRepo manages individual address CRUD for users.

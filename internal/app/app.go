@@ -162,6 +162,8 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		user.GET("/notifications/unread-count", a.notifHandler.GetUnreadCount)
 		user.PUT("/notifications/read-all", a.notifHandler.MarkAllAsRead)
 		user.PUT("/notifications/:id/read", a.notifHandler.MarkAsRead)
+		user.DELETE("/notifications", a.notifHandler.DeleteAllNotifications)
+		user.DELETE("/notifications/:id", a.notifHandler.DeleteNotification)
 		// Address CRUD
 		user.GET("/addresses", a.addressHandler.GetAddresses)
 		user.POST("/addresses", a.addressHandler.CreateAddress)

@@ -1229,36 +1229,49 @@ func (s *OrderService) GetOrderDetail(requesterID string, orderID string) (*doma
 
 	if claim, err := s.orderRepo.GetOrderClaimByOrderID(orderID); err == nil && claim != nil {
 		if rider, err := s.orderRepo.GetRiderByID(claim.RiderID); err == nil && rider != nil && rider.User != nil {
-			riderDTO := &domain.OrderRiderDTO{
-				ID:           rider.ID.String(),
-				Name:         rider.User.Name,
-				Phone:        rider.User.Phone,
-				ProfilePhoto: rider.User.ProfilePhoto,
-				Rating:       rider.Rating,
-			}
-			if len(rider.Vehicles) > 0 {
-				riderDTO.VehicleType = rider.Vehicles[0].Type
-			}
-			item.Rider = riderDTO
-			if order.Status == "CLAIMED" || order.Status == "PICKED_UP" {
-				item.Rider.CurrentLat = rider.CurrentLat
-				item.Rider.CurrentLng = rider.CurrentLng
+			if isCustomer {
+				// Customer sees rider info
+				riderDTO := &domain.OrderRiderDTO{
+					ID:           rider.ID.String(),
+					Name:         rider.User.Name,
+					Phone:        rider.User.Phone,
+					ProfilePhoto: rider.User.ProfilePhoto,
+					Rating:       rider.Rating,
+				}
+				if len(rider.Vehicles) > 0 {
+					riderDTO.VehicleType = rider.Vehicles[0].Type
+				}
+				item.Rider = riderDTO
+				if order.Status == "CLAIMED" || order.Status == "PICKED_UP" {
+					item.Rider.CurrentLat = rider.CurrentLat
+					item.Rider.CurrentLng = rider.CurrentLng
 
-				if rider.CurrentLat != 0 || rider.CurrentLng != 0 {
-					speedStr, _ := s.configRepo.GetConfig(domain.ConfigAvgSpeedKmh)
-					speed, _ := strconv.ParseFloat(speedStr, 64)
-					if speed <= 0 {
-						speed = 20
+					if rider.CurrentLat != 0 || rider.CurrentLng != 0 {
+						speedStr, _ := s.configRepo.GetConfig(domain.ConfigAvgSpeedKmh)
+						speed, _ := strconv.ParseFloat(speedStr, 64)
+						if speed <= 0 {
+							speed = 20
+						}
+						rLat, rLng := rider.CurrentLat, rider.CurrentLng
+						if order.Status == "CLAIMED" {
+							toPickup := haversineKm(rLat, rLng, order.PickupLat, order.PickupLng)
+							toDropFromPickup := haversineKm(order.PickupLat, order.PickupLng, order.DropLat, order.DropLng)
+							item.ETAPickupMinutes = etaMinutes(toPickup, speed)
+							item.ETADeliveryMinutes = etaMinutes(toPickup+toDropFromPickup, speed)
+						} else {
+							toDrop := haversineKm(rLat, rLng, order.DropLat, order.DropLng)
+							item.ETADeliveryMinutes = etaMinutes(toDrop, speed)
+						}
 					}
-					rLat, rLng := rider.CurrentLat, rider.CurrentLng
-					if order.Status == "CLAIMED" {
-						toPickup := haversineKm(rLat, rLng, order.PickupLat, order.PickupLng)
-						toDropFromPickup := haversineKm(order.PickupLat, order.PickupLng, order.DropLat, order.DropLng)
-						item.ETAPickupMinutes = etaMinutes(toPickup, speed)
-						item.ETADeliveryMinutes = etaMinutes(toPickup+toDropFromPickup, speed)
-					} else {
-						toDrop := haversineKm(rLat, rLng, order.DropLat, order.DropLng)
-						item.ETADeliveryMinutes = etaMinutes(toDrop, speed)
+				}
+			} else {
+				// Rider sees customer info
+				if order.Customer != nil {
+					item.Customer = &domain.OrderCustomerDTO{
+						ID:           order.Customer.ID.String(),
+						Name:         order.Customer.Name,
+						Phone:        order.Customer.Phone,
+						ProfilePhoto: order.Customer.ProfilePhoto,
 					}
 				}
 			}

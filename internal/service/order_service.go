@@ -1229,13 +1229,17 @@ func (s *OrderService) GetOrderDetail(requesterID string, orderID string) (*doma
 
 	if claim, err := s.orderRepo.GetOrderClaimByOrderID(orderID); err == nil && claim != nil {
 		if rider, err := s.orderRepo.GetRiderByID(claim.RiderID); err == nil && rider != nil && rider.User != nil {
-			item.Rider = &domain.OrderRiderDTO{
+			riderDTO := &domain.OrderRiderDTO{
 				ID:           rider.ID.String(),
 				Name:         rider.User.Name,
 				Phone:        rider.User.Phone,
 				ProfilePhoto: rider.User.ProfilePhoto,
 				Rating:       rider.Rating,
 			}
+			if len(rider.Vehicles) > 0 {
+				riderDTO.VehicleType = rider.Vehicles[0].Type
+			}
+			item.Rider = riderDTO
 			if order.Status == "CLAIMED" || order.Status == "PICKED_UP" {
 				item.Rider.CurrentLat = rider.CurrentLat
 				item.Rider.CurrentLng = rider.CurrentLng
@@ -1348,13 +1352,17 @@ func (s *OrderService) GetCustomerOrderHistory(customerUserID string, statusFilt
 		}
 
 		if o.Claim != nil && o.Claim.Rider != nil && o.Claim.Rider.User != nil {
-			item.Rider = &domain.OrderRiderDTO{
+			riderDTO := &domain.OrderRiderDTO{
 				ID:           o.Claim.Rider.ID.String(),
 				Name:         o.Claim.Rider.User.Name,
 				Phone:        o.Claim.Rider.User.Phone,
 				ProfilePhoto: o.Claim.Rider.User.ProfilePhoto,
 				Rating:       o.Claim.Rider.Rating,
 			}
+			if len(o.Claim.Rider.Vehicles) > 0 {
+				riderDTO.VehicleType = o.Claim.Rider.Vehicles[0].Type
+			}
+			item.Rider = riderDTO
 			if o.Status == "CLAIMED" || o.Status == "PICKED_UP" {
 				item.Rider.CurrentLat = o.Claim.Rider.CurrentLat
 				item.Rider.CurrentLng = o.Claim.Rider.CurrentLng

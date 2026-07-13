@@ -57,6 +57,7 @@ type OrderRiderDTO struct {
 	Phone        string  `json:"phone"`
 	ProfilePhoto string  `json:"profile_photo"`
 	Rating       float64 `json:"rating,omitempty"`
+	VehicleType  string  `json:"vehicle_type,omitempty"`
 	CurrentLat   float64 `json:"current_lat,omitempty"`
 	CurrentLng   float64 `json:"current_lng,omitempty"`
 }

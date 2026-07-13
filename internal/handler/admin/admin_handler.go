@@ -8,6 +8,7 @@ import (
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
+	"instant_delivery_go/internal/service"
 	"instant_delivery_go/pkg/response"
 	"instant_delivery_go/pkg/sms"
 
@@ -20,10 +21,11 @@ type AdminHandler struct {
 	analyticsRepo repository.AnalyticsRepo
 	auditRepo     repository.AuditLogRepo
 	userRepo      repository.UserRepo
+	notifService  *service.NotificationService
 }
 
-func NewAdminHandler(configRepo repository.ConfigRepo, analyticsRepo repository.AnalyticsRepo, auditRepo repository.AuditLogRepo, userRepo repository.UserRepo) *AdminHandler {
-	return &AdminHandler{configRepo: configRepo, analyticsRepo: analyticsRepo, auditRepo: auditRepo, userRepo: userRepo}
+func NewAdminHandler(configRepo repository.ConfigRepo, analyticsRepo repository.AnalyticsRepo, auditRepo repository.AuditLogRepo, userRepo repository.UserRepo, notifService *service.NotificationService) *AdminHandler {
+	return &AdminHandler{configRepo: configRepo, analyticsRepo: analyticsRepo, auditRepo: auditRepo, userRepo: userRepo, notifService: notifService}
 }
 
 // logAction records an admin action for the audit trail. Failures are
@@ -293,4 +295,49 @@ func (h *AdminHandler) BroadcastSMS(c *gin.Context) {
 	}(req.Message)
 
 	response.Success(c, http.StatusAccepted, "Broadcast started. SMS will be sent in the background.", nil)
+}
+
+// BroadcastNotification sends a push notification to all active users.
+// POST /api/admin/broadcast-notification
+func (h *AdminHandler) BroadcastNotification(c *gin.Context) {
+	role, exists := c.Get("role")
+	if !exists || role.(string) != string(domain.RoleAdmin) {
+		response.Error(c, http.StatusForbidden, "Only admin can perform this action", nil)
+		return
+	}
+
+	var req struct {
+		Title string `json:"title" binding:"required"`
+		Body  string `json:"body" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	if h.notifService == nil {
+		response.Error(c, http.StatusServiceUnavailable, "Push notifications not configured", nil)
+		return
+	}
+
+	go func(title, body string) {
+		const batchSize = 100
+		offset := 0
+		sent := 0
+		for {
+			ids, err := h.userRepo.GetActiveUserIDs(batchSize, offset)
+			if err != nil || len(ids) == 0 {
+				break
+			}
+			for _, id := range ids {
+				h.notifService.Send(id, title, body, nil)
+				sent++
+			}
+			offset += batchSize
+			time.Sleep(200 * time.Millisecond)
+		}
+		fmt.Printf("[BroadcastNotif] done — sent to %d users\n", sent)
+	}(req.Title, req.Body)
+
+	response.Success(c, http.StatusAccepted, "Notification broadcast started.", nil)
 }

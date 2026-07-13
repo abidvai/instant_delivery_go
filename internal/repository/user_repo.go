@@ -209,3 +209,15 @@ func (r *UserRepository) GetSMSOptInPhones(batchSize, offset int) ([]string, err
 		Pluck("phone", &phones).Error
 	return phones, err
 }
+
+// GetActiveUserIDs returns IDs of active verified users for push broadcast.
+func (r *UserRepository) GetActiveUserIDs(batchSize, offset int) ([]string, error) {
+	var ids []string
+	err := r.db.Model(&domain.User{}).
+		Where("is_phone_verified = true AND status = 'active'").
+		Order("created_at ASC").
+		Limit(batchSize).
+		Offset(offset).
+		Pluck("id::text", &ids).Error
+	return ids, err
+}

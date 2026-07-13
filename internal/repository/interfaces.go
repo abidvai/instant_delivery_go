@@ -28,6 +28,7 @@ type UserRepo interface {
 	GetUserByEmail(email string) (*domain.User, error)
 	GetRiderDocumentsByUserID(userID string) ([]domain.RiderDocument, error)
 	GetSMSOptInPhones(batchSize, offset int) ([]string, error)
+	GetActiveUserIDs(batchSize, offset int) ([]string, error)
 }
 
 // RiderRepo defines all DB operations specific to riders.

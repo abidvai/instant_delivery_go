@@ -111,7 +111,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.userHandler = userhandler.NewUserHandler(a.userService)
 	a.riderHandler = riderhandler.NewRiderHandler(a.riderService, a.orderService)
 	a.orderHandler = orderhandler.NewOrderHandler(a.orderService)
-	a.adminHandler = adminhandler.NewAdminHandler(a.configRepo, a.analyticsRepo, a.auditRepo, a.userRepo)
+	a.adminHandler = adminhandler.NewAdminHandler(a.configRepo, a.analyticsRepo, a.auditRepo, a.userRepo, a.notifService)
 	a.notifHandler = userhandler.NewNotificationHandler(a.notifService)
 	a.addressHandler = userhandler.NewAddressHandler(a.addressService)
 	a.paymentHandler = paymenthandler.NewPaymentHandler(a.paymentService)
@@ -192,8 +192,9 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		admin.GET("/analytics/top-riders", a.adminHandler.GetTopRiders)
 		// Audit trail
 		admin.GET("/audit-logs", a.adminHandler.GetAuditLogs)
-		// Promotional SMS broadcast
+		// Promotional broadcasts
 		admin.POST("/broadcast-sms", a.adminHandler.BroadcastSMS)
+		admin.POST("/broadcast-notification", a.adminHandler.BroadcastNotification)
 	}
 
 	// ── Rider (protected) ──────────────────────────────────────────────────────

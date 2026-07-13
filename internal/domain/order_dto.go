@@ -27,36 +27,46 @@ type RateRiderRequest struct {
 }
 
 type OrderHistoryItemDTO struct {
-	OrderID         string           `json:"order_id"`
-	Status          string           `json:"status"`
-	Price           float64          `json:"price"`
-	FinalPrice      float64          `json:"final_price"`
-	ParcelType      string           `json:"parcel_type"`
-	Weight          float64          `json:"weight"`
-	Description     string           `json:"description"`
-	PaymentMethod   string           `json:"payment_method"`
-	PickupLat       float64          `json:"pickup_lat"`
-	PickupLng       float64          `json:"pickup_lng"`
-	DropLat         float64          `json:"drop_lat"`
-	DropLng         float64          `json:"drop_lng"`
-	AssignedAt      *time.Time       `json:"assigned_at,omitempty"`
-	CreatedAt       time.Time        `json:"created_at"`
-	UpdatedAt       time.Time        `json:"updated_at"`
-	RiderRating         *float64         `json:"rider_rating,omitempty"`
-	RiderReview         string           `json:"rider_review,omitempty"`
-	ETAPickupMinutes    *int             `json:"eta_pickup_minutes,omitempty"`   // minutes until rider reaches pickup (CLAIMED only)
-	ETADeliveryMinutes  *int             `json:"eta_delivery_minutes,omitempty"` // minutes until parcel reaches customer
-	Partner             *OrderPartnerDTO `json:"partner,omitempty"`
+	OrderID            string            `json:"order_id"`
+	Status             string            `json:"status"`
+	Price              float64           `json:"price"`
+	FinalPrice         float64           `json:"final_price"`
+	ParcelType         string            `json:"parcel_type"`
+	Weight             float64           `json:"weight"`
+	Description        string            `json:"description"`
+	PaymentMethod      string            `json:"payment_method"`
+	PickupLat          float64           `json:"pickup_lat"`
+	PickupLng          float64           `json:"pickup_lng"`
+	DropLat            float64           `json:"drop_lat"`
+	DropLng            float64           `json:"drop_lng"`
+	AssignedAt         *time.Time        `json:"assigned_at,omitempty"`
+	CreatedAt          time.Time         `json:"created_at"`
+	UpdatedAt          time.Time         `json:"updated_at"`
+	RiderRating        *float64          `json:"rider_rating,omitempty"`
+	RiderReview        string            `json:"rider_review,omitempty"`
+	ETAPickupMinutes   *int              `json:"eta_pickup_minutes,omitempty"`
+	ETADeliveryMinutes *int              `json:"eta_delivery_minutes,omitempty"`
+	Rider              *OrderRiderDTO    `json:"rider,omitempty"`
+	Customer           *OrderCustomerDTO `json:"customer,omitempty"`
 }
 
-type OrderPartnerDTO struct {
+// OrderRiderDTO — populated in customer-facing responses when a rider is assigned.
+type OrderRiderDTO struct {
 	ID           string  `json:"id"`
 	Name         string  `json:"name"`
 	Phone        string  `json:"phone"`
 	ProfilePhoto string  `json:"profile_photo"`
-	Rating       float64 `json:"rating,omitempty"`        // populated only for riders
-	CurrentLat   float64 `json:"current_lat,omitempty"`   // rider's last known location (0,0 until their first GPS ping) — REST fallback for when the WS RIDER_LOCATION_UPDATE feed was missed
+	Rating       float64 `json:"rating,omitempty"`
+	CurrentLat   float64 `json:"current_lat,omitempty"`
 	CurrentLng   float64 `json:"current_lng,omitempty"`
+}
+
+// OrderCustomerDTO — populated in rider-facing responses.
+type OrderCustomerDTO struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Phone        string `json:"phone"`
+	ProfilePhoto string `json:"profile_photo"`
 }
 
 // RiderLocationDTO is a minimal, frequently-pollable payload for live rider

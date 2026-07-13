@@ -1229,21 +1229,17 @@ func (s *OrderService) GetOrderDetail(requesterID string, orderID string) (*doma
 
 	if claim, err := s.orderRepo.GetOrderClaimByOrderID(orderID); err == nil && claim != nil {
 		if rider, err := s.orderRepo.GetRiderByID(claim.RiderID); err == nil && rider != nil && rider.User != nil {
-			item.Partner = &domain.OrderPartnerDTO{
+			item.Rider = &domain.OrderRiderDTO{
 				ID:           rider.ID.String(),
 				Name:         rider.User.Name,
 				Phone:        rider.User.Phone,
 				ProfilePhoto: rider.User.ProfilePhoto,
 				Rating:       rider.Rating,
 			}
-			// Rider's "current" location is only meaningful while this order is
-			// still in progress — for DELIVERED/CANCELLED orders it'd just show
-			// wherever the rider happens to be now, unrelated to this delivery.
 			if order.Status == "CLAIMED" || order.Status == "PICKED_UP" {
-				item.Partner.CurrentLat = rider.CurrentLat
-				item.Partner.CurrentLng = rider.CurrentLng
+				item.Rider.CurrentLat = rider.CurrentLat
+				item.Rider.CurrentLng = rider.CurrentLng
 
-				// ETA — only meaningful when rider location is known.
 				if rider.CurrentLat != 0 || rider.CurrentLng != 0 {
 					speedStr, _ := s.configRepo.GetConfig(domain.ConfigAvgSpeedKmh)
 					speed, _ := strconv.ParseFloat(speedStr, 64)
@@ -1256,7 +1252,7 @@ func (s *OrderService) GetOrderDetail(requesterID string, orderID string) (*doma
 						toDropFromPickup := haversineKm(order.PickupLat, order.PickupLng, order.DropLat, order.DropLng)
 						item.ETAPickupMinutes = etaMinutes(toPickup, speed)
 						item.ETADeliveryMinutes = etaMinutes(toPickup+toDropFromPickup, speed)
-					} else { // PICKED_UP
+					} else {
 						toDrop := haversineKm(rLat, rLng, order.DropLat, order.DropLng)
 						item.ETADeliveryMinutes = etaMinutes(toDrop, speed)
 					}
@@ -1352,17 +1348,16 @@ func (s *OrderService) GetCustomerOrderHistory(customerUserID string, statusFilt
 		}
 
 		if o.Claim != nil && o.Claim.Rider != nil && o.Claim.Rider.User != nil {
-			item.Partner = &domain.OrderPartnerDTO{
+			item.Rider = &domain.OrderRiderDTO{
 				ID:           o.Claim.Rider.ID.String(),
 				Name:         o.Claim.Rider.User.Name,
 				Phone:        o.Claim.Rider.User.Phone,
 				ProfilePhoto: o.Claim.Rider.User.ProfilePhoto,
 				Rating:       o.Claim.Rider.Rating,
 			}
-			// Only meaningful for orders still in progress — see GetOrderDetail.
 			if o.Status == "CLAIMED" || o.Status == "PICKED_UP" {
-				item.Partner.CurrentLat = o.Claim.Rider.CurrentLat
-				item.Partner.CurrentLng = o.Claim.Rider.CurrentLng
+				item.Rider.CurrentLat = o.Claim.Rider.CurrentLat
+				item.Rider.CurrentLng = o.Claim.Rider.CurrentLng
 			}
 		}
 
@@ -1437,7 +1432,7 @@ func (s *OrderService) GetRiderOrderHistory(riderUserID string, statusFilter str
 		}
 
 		if o.Customer != nil {
-			item.Partner = &domain.OrderPartnerDTO{
+			item.Customer = &domain.OrderCustomerDTO{
 				ID:           o.Customer.ID.String(),
 				Name:         o.Customer.Name,
 				Phone:        o.Customer.Phone,

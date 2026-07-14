@@ -117,6 +117,7 @@ func (s *OrderService) CreateOrder(customerID string, req *domain.CreateOrderReq
 		ParcelType:    req.ParcelType,
 		Weight:        req.Weight,
 		Description:   req.Description,
+		Fragile:       req.Fragile,
 		PaymentMethod: req.PaymentMethod,
 		Status:        "OPEN",
 	}
@@ -680,6 +681,7 @@ type newOrderPayload struct {
 	ParcelType  string  `json:"parcel_type"`
 	Weight      float64 `json:"weight"`
 	Description string  `json:"description"`
+	Fragile     bool    `json:"fragile"`
 	Price       float64 `json:"price"`
 }
 
@@ -968,6 +970,7 @@ type orderOfferPayload struct {
 	ParcelType       string  `json:"parcel_type"`
 	Weight           float64 `json:"weight"`
 	Description      string  `json:"description"`
+	Fragile          bool    `json:"fragile"`
 	Price            float64 `json:"price"`
 	ExpiresInSeconds int     `json:"expires_in_seconds"`
 }
@@ -1017,6 +1020,7 @@ func (s *OrderService) offerOrderToRider(order *domain.Order, riderUserID string
 		ParcelType:       order.ParcelType,
 		Weight:           order.Weight,
 		Description:      order.Description,
+		Fragile:          order.Fragile,
 		Price:            order.FinalPrice,
 		ExpiresInSeconds: int(offerTimeoutDuration.Seconds()),
 	})
@@ -1081,6 +1085,7 @@ func (s *OrderService) sendNewOrder(order *domain.Order, riderUserIDs []string) 
 		ParcelType:  order.ParcelType,
 		Weight:      order.Weight,
 		Description: order.Description,
+		Fragile:     order.Fragile,
 		Price:       order.FinalPrice,
 	})
 	msg := ws.Message{Type: "NEW_ORDER", Payload: payload}
@@ -1255,6 +1260,7 @@ func (s *OrderService) GetOrderDetail(requesterID string, orderID string) (*doma
 		ParcelType:    order.ParcelType,
 		Weight:        order.Weight,
 		Description:   order.Description,
+		Fragile:       order.Fragile,
 		PaymentMethod: order.PaymentMethod,
 		PickupLat:     order.PickupLat,
 		PickupLng:     order.PickupLng,

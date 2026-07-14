@@ -24,6 +24,7 @@ type Order struct {
 	ParcelType      string     `gorm:"type:varchar" json:"parcel_type"`
 	Weight          float64    `json:"weight"`
 	Description     string     `gorm:"type:text" json:"description"`
+	Fragile         bool       `gorm:"default:false" json:"fragile"`
 	PaymentMethod   string     `gorm:"type:varchar;not null" json:"payment_method"`
 	Status          string     `gorm:"type:varchar;default:'OPEN';index" json:"status"`
 	DistanceKm      float64    `json:"distance_km"`

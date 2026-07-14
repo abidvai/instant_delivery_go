@@ -13,7 +13,8 @@ type CreateOrderRequest struct {
 	ParcelType      string  `json:"parcel_type" binding:"required"`
 	Weight          float64 `json:"weight"`
 	Description     string  `json:"description"`
-	PaymentMethod   string  `json:"payment_method" binding:"required,oneof=COD digital"`
+	Fragile         bool    `json:"fragile"`
+	PaymentMethod   string  `json:"payment_method" binding:"required,oneof=COD SSLCOMMERZ"`
 }
 
 // VerifyDeliveryOTPRequest is submitted by the rider to confirm delivery.
@@ -34,6 +35,7 @@ type OrderHistoryItemDTO struct {
 	ParcelType         string            `json:"parcel_type"`
 	Weight             float64           `json:"weight"`
 	Description        string            `json:"description"`
+	Fragile            bool              `json:"fragile"`
 	PaymentMethod      string            `json:"payment_method"`
 	PickupLat          float64           `json:"pickup_lat"`
 	PickupLng          float64           `json:"pickup_lng"`

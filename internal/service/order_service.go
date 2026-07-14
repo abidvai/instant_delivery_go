@@ -194,9 +194,9 @@ func haversineKm(lat1, lng1, lat2, lng2 float64) float64 {
 
 type FareEstimate struct {
 	DistanceKm float64 `json:"distance_km"`
-	BaseFare   float64 `json:"base_fare"`
-	PerKmRate  float64 `json:"per_km_rate"`
-	TotalFare  float64 `json:"total_fare"`
+	BaseFare   int     `json:"base_fare"`
+	PerKmRate  int     `json:"per_km_rate"`
+	TotalFare  int     `json:"total_fare"`
 }
 
 func (s *OrderService) EstimateFare(pickupLat, pickupLng, dropLat, dropLng float64) (*FareEstimate, error) {
@@ -215,11 +215,11 @@ func (s *OrderService) EstimateFare(pickupLat, pickupLng, dropLat, dropLng float
 		}
 		return v
 	}(), 64)
-	total := math.Round((baseFare+perKm*distKm)*10) / 10
+	total := int(math.Round(baseFare + perKm*distKm))
 	return &FareEstimate{
 		DistanceKm: math.Round(distKm*100) / 100,
-		BaseFare:   baseFare,
-		PerKmRate:  perKm,
+		BaseFare:   int(baseFare),
+		PerKmRate:  int(perKm),
 		TotalFare:  total,
 	}, nil
 }

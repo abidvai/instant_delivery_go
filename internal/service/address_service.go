@@ -5,6 +5,7 @@ import (
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
+	"instant_delivery_go/pkg/barikoi"
 
 	"github.com/google/uuid"
 )
@@ -21,11 +22,26 @@ func (s *AddressService) GetAddresses(userID string) ([]domain.Address, error) {
 	return s.repo.GetAddresses(userID)
 }
 
+func fillAreaCity(req *domain.AddressRequest) {
+	if req.Area != "" && req.City != "" {
+		return
+	}
+	if geo, err := barikoi.ReverseGeocodeDetails(req.Latitude, req.Longitude); err == nil {
+		if req.Area == "" {
+			req.Area = geo.Area
+		}
+		if req.City == "" {
+			req.City = geo.City
+		}
+	}
+}
+
 func (s *AddressService) CreateAddress(userID string, req *domain.AddressRequest) (*domain.Address, error) {
 	uid, err := uuid.Parse(userID)
 	if err != nil {
 		return nil, errors.New("invalid user ID")
 	}
+	fillAreaCity(req)
 	if req.IsDefault {
 		_ = s.repo.ClearDefault(userID)
 	}
@@ -53,6 +69,7 @@ func (s *AddressService) UpdateAddress(userID, addressID string, req *domain.Add
 	if a == nil {
 		return nil, errors.New("address not found")
 	}
+	fillAreaCity(req)
 	if req.IsDefault {
 		_ = s.repo.ClearDefault(userID)
 	}

@@ -34,14 +34,21 @@ type RouteResult struct {
 	DurationSecs   float64
 }
 
-// ReverseGeocode converts lat/lng to a human-readable address.
-func ReverseGeocode(lat, lng float64) (string, error) {
+// GeoDetails holds the full result of a reverse geocode lookup.
+type GeoDetails struct {
+	Address string
+	Area    string
+	City    string
+}
+
+// ReverseGeocodeDetails converts lat/lng to address, area, and city.
+func ReverseGeocodeDetails(lat, lng float64) (*GeoDetails, error) {
 	endpoint := fmt.Sprintf("%s/v2/api/search/reverse/geocode?longitude=%f&latitude=%f&api_key=%s",
 		baseURL, lng, lat, apiKey())
 
 	resp, err := http.Get(endpoint)
 	if err != nil {
-		return "", fmt.Errorf("barikoi reverse geocode: %w", err)
+		return nil, fmt.Errorf("barikoi reverse geocode: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -54,12 +61,25 @@ func ReverseGeocode(lat, lng float64) (string, error) {
 		Status int `json:"status"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("barikoi reverse geocode: decode error: %w", err)
+		return nil, fmt.Errorf("barikoi reverse geocode: decode error: %w", err)
 	}
 	if result.Status != 200 || result.Place.Address == "" {
-		return "", fmt.Errorf("barikoi reverse geocode: no result")
+		return nil, fmt.Errorf("barikoi reverse geocode: no result")
 	}
-	return result.Place.Address, nil
+	return &GeoDetails{
+		Address: result.Place.Address,
+		Area:    result.Place.Area,
+		City:    result.Place.City,
+	}, nil
+}
+
+// ReverseGeocode converts lat/lng to a human-readable address string.
+func ReverseGeocode(lat, lng float64) (string, error) {
+	d, err := ReverseGeocodeDetails(lat, lng)
+	if err != nil {
+		return "", err
+	}
+	return d.Address, nil
 }
 
 // Autocomplete returns place suggestions for a search query.

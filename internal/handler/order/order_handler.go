@@ -20,6 +20,29 @@ func NewOrderHandler(orderService *service.OrderService) *OrderHandler {
 	return &OrderHandler{orderService: orderService}
 }
 
+// EstimateFare returns price breakdown for a pickup→drop route without creating an order.
+// GET /api/orders/estimate?pickup_lat=&pickup_lng=&drop_lat=&drop_lng=
+func (h *OrderHandler) EstimateFare(c *gin.Context) {
+	parse := func(key string) (float64, bool) {
+		v, err := strconv.ParseFloat(c.Query(key), 64)
+		return v, err == nil
+	}
+	pickupLat, ok1 := parse("pickup_lat")
+	pickupLng, ok2 := parse("pickup_lng")
+	dropLat, ok3 := parse("drop_lat")
+	dropLng, ok4 := parse("drop_lng")
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		response.Error(c, http.StatusBadRequest, "pickup_lat, pickup_lng, drop_lat, drop_lng are required", nil)
+		return
+	}
+	est, err := h.orderService.EstimateFare(pickupLat, pickupLng, dropLat, dropLng)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to estimate fare", nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Fare estimated", est)
+}
+
 // CreateOrder — called by customer to post a new delivery request.
 // POST /api/orders
 func (h *OrderHandler) CreateOrder(c *gin.Context) {

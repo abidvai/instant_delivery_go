@@ -229,6 +229,7 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 	orders := router.Group("/api/orders")
 	orders.Use(middleware.AuthMiddleware())
 	{
+		orders.GET("/estimate", a.orderHandler.EstimateFare)
 		orders.POST("", a.orderHandler.CreateOrder)
 		orders.POST("/:order_id/claim", a.orderHandler.ClaimOrder)
 		orders.POST("/:order_id/reject", a.orderHandler.RejectOrderOffer)

@@ -192,6 +192,38 @@ func haversineKm(lat1, lng1, lat2, lng2 float64) float64 {
 	return earthRadiusKm * 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
 }
 
+type FareEstimate struct {
+	DistanceKm float64 `json:"distance_km"`
+	BaseFare   float64 `json:"base_fare"`
+	PerKmRate  float64 `json:"per_km_rate"`
+	TotalFare  float64 `json:"total_fare"`
+}
+
+func (s *OrderService) EstimateFare(pickupLat, pickupLng, dropLat, dropLng float64) (*FareEstimate, error) {
+	distKm := roadDistanceKm(pickupLat, pickupLng, dropLat, dropLng)
+	baseFare, _ := strconv.ParseFloat(func() string {
+		v, _ := s.configRepo.GetConfig(domain.ConfigBaseFareBDT)
+		if v == "" {
+			return "40"
+		}
+		return v
+	}(), 64)
+	perKm, _ := strconv.ParseFloat(func() string {
+		v, _ := s.configRepo.GetConfig(domain.ConfigPerKmRateBDT)
+		if v == "" {
+			return "12"
+		}
+		return v
+	}(), 64)
+	total := math.Round((baseFare+perKm*distKm)*10) / 10
+	return &FareEstimate{
+		DistanceKm: math.Round(distKm*100) / 100,
+		BaseFare:   baseFare,
+		PerKmRate:  perKm,
+		TotalFare:  total,
+	}, nil
+}
+
 // ClaimOrder atomically assigns an OPEN order to a rider.
 // Uses PostgreSQL SELECT FOR UPDATE SKIP LOCKED — only one rider wins the race.
 // Enforces:

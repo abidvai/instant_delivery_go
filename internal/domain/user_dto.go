@@ -17,8 +17,8 @@ type UpdatePaymentMethodRequest struct {
 
 // AddressRequest is used for both creating and updating addresses.
 type AddressRequest struct {
-	Label       string  `json:"label"`
-	AddressLine string  `json:"address_line" binding:"required"`
+	Label       string  `json:"label" binding:"required"`
+	AddressLine string  `json:"address_line"`
 	Area        string  `json:"area"`
 	City        string  `json:"city"`
 	Latitude    float64 `json:"latitude" binding:"required"`

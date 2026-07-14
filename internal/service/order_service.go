@@ -18,7 +18,7 @@ import (
 	sharedredis "instant_delivery_go/pkg/redis"
 	"instant_delivery_go/pkg/sms"
 
-	"instant_delivery_go/pkg/barikoi"
+	"instant_delivery_go/pkg/osrm"
 
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
@@ -171,10 +171,10 @@ func etaMinutes(distKm, speedKmh float64) *int {
 	return &mins
 }
 
-// roadDistanceKm returns the actual road distance via Barikoi routing API.
-// Falls back to haversine if Barikoi is unavailable.
+// roadDistanceKm returns the actual road distance via OSRM.
+// Falls back to haversine if OSRM is unavailable.
 func roadDistanceKm(lat1, lng1, lat2, lng2 float64) float64 {
-	route, err := barikoi.RouteDistance(lat1, lng1, lat2, lng2)
+	route, err := osrm.GetRoute(lat1, lng1, lat2, lng2)
 	if err != nil {
 		return haversineKm(lat1, lng1, lat2, lng2)
 	}
@@ -193,14 +193,20 @@ func haversineKm(lat1, lng1, lat2, lng2 float64) float64 {
 }
 
 type FareEstimate struct {
-	DistanceKm float64 `json:"distance_km"`
-	BaseFare   int     `json:"base_fare"`
-	PerKmRate  int     `json:"per_km_rate"`
-	TotalFare  int     `json:"total_fare"`
+	DistanceKm      float64     `json:"distance_km"`
+	DurationSeconds int         `json:"duration_seconds"`
+	BaseFare        int         `json:"base_fare"`
+	PerKmRate       int         `json:"per_km_rate"`
+	TotalFare       int         `json:"total_fare"`
+	Coordinates     [][]float64 `json:"coordinates"` // [lng, lat] pairs
 }
 
 func (s *OrderService) EstimateFare(pickupLat, pickupLng, dropLat, dropLng float64) (*FareEstimate, error) {
-	distKm := roadDistanceKm(pickupLat, pickupLng, dropLat, dropLng)
+	route, err := osrm.GetRoute(pickupLat, pickupLng, dropLat, dropLng)
+	if err != nil {
+		return nil, fmt.Errorf("route unavailable: %w", err)
+	}
+	distKm := route.DistanceMeters / 1000
 	baseFare, _ := strconv.ParseFloat(func() string {
 		v, _ := s.configRepo.GetConfig(domain.ConfigBaseFareBDT)
 		if v == "" {
@@ -217,10 +223,12 @@ func (s *OrderService) EstimateFare(pickupLat, pickupLng, dropLat, dropLng float
 	}(), 64)
 	total := int(math.Round(baseFare + perKm*distKm))
 	return &FareEstimate{
-		DistanceKm: math.Round(distKm*100) / 100,
-		BaseFare:   int(baseFare),
-		PerKmRate:  int(perKm),
-		TotalFare:  total,
+		DistanceKm:      math.Round(distKm*100) / 100,
+		DurationSeconds: int(math.Round(route.DurationSecs)),
+		BaseFare:        int(baseFare),
+		PerKmRate:       int(perKm),
+		TotalFare:       total,
+		Coordinates:     route.Coordinates,
 	}, nil
 }
 

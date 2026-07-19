@@ -61,9 +61,6 @@ func (c *Client) WritePump(ctx context.Context) {
 	}
 }
 
-// ReadPump reads incoming messages from the client.
-// Handles location update pings from riders and forwards them to active customers.
-// Runs in its own goroutine.
 func (c *Client) ReadPump(ctx context.Context) {
 	defer func() {
 		c.hub.Unregister(c)
@@ -93,13 +90,19 @@ func (c *Client) ReadPump(ctx context.Context) {
 				OrderID string  `json:"order_id,omitempty"`
 			}
 			if err := json.Unmarshal(msg.Payload, &locReq); err != nil {
+				fmt.Printf("[WS ERROR] Failed to unmarshal location payload: %v (Payload: %s)\n", err, string(msg.Payload))
 				continue
 			}
+
+			fmt.Printf("[WS INFO] Rider %s location update received: lat=%f, lng=%f\n", c.userID, locReq.Lat, locReq.Lng)
 
 			// Same repository methods as the REST PUT /api/rider/location fallback
 			// (internal/service/rider_service.go UpdateLocation) — the two
 			// transports can never drift on what a location update actually does.
-			riderRepo.UpdateLocation(c.userID, locReq.Lat, locReq.Lng)
+			errUpdate := riderRepo.UpdateLocation(c.userID, locReq.Lat, locReq.Lng)
+			if errUpdate != nil {
+				fmt.Printf("[WS ERROR] Failed to update location in DB: %v\n", errUpdate)
+			}
 
 			// If there is an active order_id, forward the location to the customer
 			// and append to the order's GPS trail (admin dispute/audit history) —

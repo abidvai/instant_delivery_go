@@ -1,10 +1,13 @@
 package websocket
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
 
+	"instant_delivery_go/config"
+	"instant_delivery_go/internal/repository"
 	"instant_delivery_go/pkg/jwt"
 	"instant_delivery_go/pkg/wsticket"
 
@@ -151,6 +154,15 @@ func ServeWS(hub *Hub) gin.HandlerFunc {
 		// 7. Register client with the hub
 		client := NewClient(userID, clientRole, conn, hub)
 		hub.Register(client)
+
+		// 7a. If it's a rider, mark them online in Postgres so the dispatch
+		// system (which queries is_online = true) can find them immediately.
+		// Unregister already handles the mirror: marking offline on disconnect.
+		if clientRole == "rider" {
+			if err := repository.NewRiderRepository(config.DB).SetOnlineStatus(userID, true); err != nil {
+				fmt.Printf("[WARN] ServeWS: SetOnlineStatus error for rider %s: %v\n", userID, err)
+			}
+		}
 
 		ctx := c.Request.Context()
 

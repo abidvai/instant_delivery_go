@@ -3,6 +3,7 @@ package websocket
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"nhooyr.io/websocket"
@@ -90,23 +91,19 @@ func (c *Client) ReadPump(ctx context.Context) {
 				OrderID string  `json:"order_id,omitempty"`
 			}
 			if err := json.Unmarshal(msg.Payload, &locReq); err != nil {
-				fmt.Printf("[WS ERROR] Failed to unmarshal location payload: %v (Payload: %s)\n", err, string(msg.Payload))
+				fmt.Printf("[DEBUG] UPDATE_LOCATION payload unmarshal error: %v, payload: %s\n", err, string(msg.Payload))
 				continue
 			}
+			fmt.Printf("[DEBUG] UPDATE_LOCATION received for %s: lat=%f lng=%f\n", c.userID, locReq.Lat, locReq.Lng)
 
-			fmt.Printf("[WS INFO] Rider %s location update received: lat=%f, lng=%f\n", c.userID, locReq.Lat, locReq.Lng)
 
 			// Same repository methods as the REST PUT /api/rider/location fallback
 			// (internal/service/rider_service.go UpdateLocation) — the two
 			// transports can never drift on what a location update actually does.
 			errUpdate := riderRepo.UpdateLocation(c.userID, locReq.Lat, locReq.Lng)
 			if errUpdate != nil {
-				fmt.Printf("[WS ERROR] Failed to update location in DB: %v\n", errUpdate)
 			}
 
-			// If there is an active order_id, forward the location to the customer
-			// and append to the order's GPS trail (admin dispute/audit history) —
-			// logged only while actively delivering, not on every idle ping.
 			if locReq.OrderID != "" {
 				if customerID, err := orderRepo.GetOrderCustomerID(locReq.OrderID); err == nil && customerID != "" {
 					c.hub.SendToUser(customerID, Message{

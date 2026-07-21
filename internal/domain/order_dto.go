@@ -15,6 +15,7 @@ type CreateOrderRequest struct {
 	Description     string  `json:"description"`
 	Fragile         bool    `json:"fragile"`
 	PaymentMethod   string  `json:"payment_method" binding:"required,oneof=COD SSLCOMMERZ"`
+	PromoCode       string  `json:"promo_code"`
 }
 
 // VerifyDeliveryOTPRequest is submitted by the rider to confirm delivery.
@@ -58,10 +59,11 @@ type OrderRiderDTO struct {
 	Name         string  `json:"name"`
 	Phone        string  `json:"phone"`
 	ProfilePhoto string  `json:"profile_photo"`
-	Rating       float64 `json:"rating,omitempty"`
-	VehicleType  string  `json:"vehicle_type,omitempty"`
-	CurrentLat   float64 `json:"current_lat,omitempty"`
-	CurrentLng   float64 `json:"current_lng,omitempty"`
+	Rating       float64            `json:"rating,omitempty"`
+	VehicleType  string             `json:"vehicle_type,omitempty"`
+	Vehicle      *VehicleProfileDTO `json:"vehicle,omitempty"`
+	CurrentLat   float64            `json:"current_lat,omitempty"`
+	CurrentLng   float64            `json:"current_lng,omitempty"`
 }
 
 // OrderCustomerDTO — populated in rider-facing responses.

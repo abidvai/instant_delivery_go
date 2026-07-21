@@ -249,7 +249,7 @@ func (r *OrderRepository) GetRiderByID(riderID uuid.UUID) (*domain.Rider, error)
 		return v, nil
 	}
 	var rider domain.Rider
-	err := r.db.Preload("User").Where("id = ?", riderID).First(&rider).Error
+	err := r.db.Preload("User").Preload("Vehicles").Where("id = ?", riderID).First(&rider).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil

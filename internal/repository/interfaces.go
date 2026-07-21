@@ -194,3 +194,13 @@ type RouteRepo interface {
 	// DeleteStopsByOrder removes all route stops for a given order (used when rider drops an order).
 	DeleteStopsByOrder(orderID uuid.UUID) error
 }
+
+// PromoRepo defines DB operations for PromoCodes and PromoUsages.
+type PromoRepo interface {
+	GetPromoByCode(code string) (*domain.PromoCode, error)
+	GetUserUsageCount(promoID, customerID uuid.UUID) (int64, error)
+	RecordUsage(usage *domain.PromoUsage) error
+	IncrementTotalUses(promoID uuid.UUID) error
+	GetActivePromos() ([]domain.PromoCode, error)
+	CreatePromo(promo *domain.PromoCode) error
+}

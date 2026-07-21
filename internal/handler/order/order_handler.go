@@ -35,7 +35,15 @@ func (h *OrderHandler) EstimateFare(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "pickup_lat, pickup_lng, drop_lat, drop_lng are required", nil)
 		return
 	}
-	est, err := h.orderService.EstimateFare(pickupLat, pickupLng, dropLat, dropLng)
+	
+	customerUserID, exists := c.Get("user_id")
+	var customerID string
+	if exists {
+		customerID = customerUserID.(string)
+	}
+	promoCode := c.Query("promo_code")
+
+	est, err := h.orderService.EstimateFare(pickupLat, pickupLng, dropLat, dropLng, promoCode, customerID)
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, "Failed to estimate fare", nil)
 		return

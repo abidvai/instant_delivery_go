@@ -71,6 +71,8 @@ type OrderService struct {
 	routeRepo    repository.RouteRepo   // interface
 	paymentRepo  repository.PaymentRepo // interface
 	earningRepo  repository.EarningRepo // interface
+	promoRepo    repository.PromoRepo
+	promoService *PromoService
 	hub          *ws.Hub
 	notifService *NotificationService
 
@@ -88,7 +90,7 @@ type batchedOrder struct {
 	busyEligible []string
 }
 
-func NewOrderService(orderRepo repository.OrderRepo, userRepo repository.UserRepo, configRepo repository.ConfigRepo, routeRepo repository.RouteRepo, paymentRepo repository.PaymentRepo, earningRepo repository.EarningRepo, hub *ws.Hub, notifService *NotificationService) *OrderService {
+func NewOrderService(orderRepo repository.OrderRepo, userRepo repository.UserRepo, configRepo repository.ConfigRepo, routeRepo repository.RouteRepo, paymentRepo repository.PaymentRepo, earningRepo repository.EarningRepo, promoRepo repository.PromoRepo, promoService *PromoService, hub *ws.Hub, notifService *NotificationService) *OrderService {
 	return &OrderService{
 		orderRepo:    orderRepo,
 		userRepo:     userRepo,
@@ -96,6 +98,8 @@ func NewOrderService(orderRepo repository.OrderRepo, userRepo repository.UserRep
 		routeRepo:    routeRepo,
 		paymentRepo:  paymentRepo,
 		earningRepo:  earningRepo,
+		promoRepo:    promoRepo,
+		promoService: promoService,
 		hub:          hub,
 		notifService: notifService,
 	}
@@ -153,8 +157,32 @@ func (s *OrderService) CreateOrder(customerID string, req *domain.CreateOrderReq
 	order.Price = fare
 	order.FinalPrice = fare
 
+	var promo *domain.PromoCode
+	var discount float64
+	if req.PromoCode != "" {
+		d, p, err := s.promoService.ValidateAndCalculateDiscount(req.PromoCode, custUUID, fare)
+		if err != nil {
+			return nil, err
+		}
+		promo = p
+		discount = d
+		order.PromoID = &promo.ID
+		order.DiscountAmount = discount
+		order.FinalPrice = fare - discount
+	}
+
 	if err := s.orderRepo.CreateOrder(order); err != nil {
 		return nil, err
+	}
+
+	if promo != nil {
+		_ = s.promoRepo.IncrementTotalUses(promo.ID)
+		_ = s.promoRepo.RecordUsage(&domain.PromoUsage{
+			PromoID:         promo.ID,
+			CustomerID:      custUUID,
+			OrderID:         order.ID,
+			DiscountApplied: discount,
+		})
 	}
 
 	s.dispatchNewOrder(order)
@@ -199,10 +227,13 @@ type FareEstimate struct {
 	BaseFare        int         `json:"base_fare"`
 	PerKmRate       int         `json:"per_km_rate"`
 	TotalFare       int         `json:"total_fare"`
+	DiscountAmount  int         `json:"discount_amount"`
+	FinalFare       int         `json:"final_fare"`
+	PromoCode       string      `json:"promo_code,omitempty"`
 	Coordinates     [][]float64 `json:"coordinates"` // [lng, lat] pairs
 }
 
-func (s *OrderService) EstimateFare(pickupLat, pickupLng, dropLat, dropLng float64) (*FareEstimate, error) {
+func (s *OrderService) EstimateFare(pickupLat, pickupLng, dropLat, dropLng float64, promoCode string, customerID string) (*FareEstimate, error) {
 	route, err := osrm.GetRoute(pickupLat, pickupLng, dropLat, dropLng)
 	if err != nil {
 		return nil, fmt.Errorf("route unavailable: %w", err)
@@ -223,12 +254,33 @@ func (s *OrderService) EstimateFare(pickupLat, pickupLng, dropLat, dropLng float
 		return v
 	}(), 64)
 	total := int(math.Round(baseFare + perKm*distKm))
+
+	var discount int
+	finalFare := total
+	var appliedPromo string
+
+	if promoCode != "" && customerID != "" {
+		if custUUID, err := uuid.Parse(customerID); err == nil {
+			d, _, promoErr := s.promoService.ValidateAndCalculateDiscount(promoCode, custUUID, float64(total))
+			if promoErr == nil {
+				discount = int(math.Round(d))
+				finalFare = total - discount
+				appliedPromo = promoCode
+			} else {
+				return nil, promoErr
+			}
+		}
+	}
+
 	return &FareEstimate{
 		DistanceKm:      math.Round(distKm*100) / 100,
 		DurationSeconds: int(math.Round(route.DurationSecs)),
 		BaseFare:        int(baseFare),
 		PerKmRate:       int(perKm),
 		TotalFare:       total,
+		DiscountAmount:  discount,
+		FinalFare:       finalFare,
+		PromoCode:       appliedPromo,
 		Coordinates:     route.Coordinates,
 	}, nil
 }
@@ -1286,6 +1338,12 @@ func (s *OrderService) GetOrderDetail(requesterID string, orderID string) (*doma
 				}
 				if len(rider.Vehicles) > 0 {
 					riderDTO.VehicleType = rider.Vehicles[0].Type
+					riderDTO.Vehicle = &domain.VehicleProfileDTO{
+						Brand:       rider.Vehicles[0].Brand,
+						Model:       rider.Vehicles[0].Model,
+						PlateNumber: rider.Vehicles[0].PlateNumber,
+						Type:        rider.Vehicles[0].Type,
+					}
 				}
 				item.Rider = riderDTO
 				if order.Status == "CLAIMED" || order.Status == "PICKED_UP" {

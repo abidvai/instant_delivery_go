@@ -22,10 +22,11 @@ type AdminHandler struct {
 	auditRepo     repository.AuditLogRepo
 	userRepo      repository.UserRepo
 	notifService  *service.NotificationService
+	promoService  *service.PromoService
 }
 
-func NewAdminHandler(configRepo repository.ConfigRepo, analyticsRepo repository.AnalyticsRepo, auditRepo repository.AuditLogRepo, userRepo repository.UserRepo, notifService *service.NotificationService) *AdminHandler {
-	return &AdminHandler{configRepo: configRepo, analyticsRepo: analyticsRepo, auditRepo: auditRepo, userRepo: userRepo, notifService: notifService}
+func NewAdminHandler(configRepo repository.ConfigRepo, analyticsRepo repository.AnalyticsRepo, auditRepo repository.AuditLogRepo, userRepo repository.UserRepo, notifService *service.NotificationService, promoService *service.PromoService) *AdminHandler {
+	return &AdminHandler{configRepo: configRepo, analyticsRepo: analyticsRepo, auditRepo: auditRepo, userRepo: userRepo, notifService: notifService, promoService: promoService}
 }
 
 // logAction records an admin action for the audit trail. Failures are
@@ -340,4 +341,63 @@ func (h *AdminHandler) BroadcastNotification(c *gin.Context) {
 	}(req.Title, req.Body)
 
 	response.Success(c, http.StatusAccepted, "Notification broadcast started.", nil)
+}
+
+// CreatePromo creates a new promotional code for the platform or a specific user.
+// POST /api/admin/promos
+func (h *AdminHandler) CreatePromo(c *gin.Context) {
+	role, exists := c.Get("role")
+	if !exists || role.(string) != string(domain.RoleAdmin) {
+		response.Error(c, http.StatusForbidden, "Only admin can perform this action", nil)
+		return
+	}
+
+	var req struct {
+		Code           string     `json:"code" binding:"required"`
+		DiscountType   string     `json:"discount_type" binding:"required,oneof=FLAT PERCENTAGE"`
+		DiscountValue  float64    `json:"discount_value" binding:"required"`
+		MaxDiscount    float64    `json:"max_discount"`
+		MinOrderValue  float64    `json:"min_order_value"`
+		MaxUses        int        `json:"max_uses"`
+		MaxUsesPerUser int        `json:"max_uses_per_user"`
+		ValidFrom      time.Time  `json:"valid_from" binding:"required"`
+		ValidUntil     time.Time  `json:"valid_until" binding:"required"`
+		TargetUserID   *uuid.UUID `json:"target_user_id"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request body", err.Error())
+		return
+	}
+
+	if req.MaxUsesPerUser <= 0 {
+		req.MaxUsesPerUser = 1
+	}
+
+	adminIDStr, _ := c.Get("user_id")
+	adminID, _ := uuid.Parse(adminIDStr.(string))
+
+	promo := &domain.PromoCode{
+		Code:           req.Code,
+		DiscountType:   req.DiscountType,
+		DiscountValue:  req.DiscountValue,
+		MaxDiscount:    req.MaxDiscount,
+		MinOrderValue:  req.MinOrderValue,
+		MaxUses:        req.MaxUses,
+		MaxUsesPerUser: req.MaxUsesPerUser,
+		ValidFrom:      req.ValidFrom,
+		ValidUntil:     req.ValidUntil,
+		CreatedBy:      adminID,
+		TargetUserID:   req.TargetUserID,
+		IsActive:       true,
+	}
+
+	if err := h.promoService.CreatePromo(promo); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to create promo code", err.Error())
+		return
+	}
+
+	h.logAction(c, "CREATE_PROMO", "promo_code", promo.ID.String(), "", promo.Code)
+
+	response.Success(c, http.StatusCreated, "Promo code created successfully", promo)
 }

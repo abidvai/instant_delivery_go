@@ -31,13 +31,15 @@ type PromoCode struct {
 	TotalUses       int       `gorm:"default:0" json:"total_uses"`
 	MaxUses         int       `json:"max_uses"`
 	MaxUsesPerUser  int       `gorm:"default:1" json:"max_uses_per_user"`
-	ValidFrom       time.Time `gorm:"not null" json:"valid_from"`
-	ValidUntil      time.Time `gorm:"not null" json:"valid_until"`
-	IsActive        bool      `gorm:"default:true" json:"is_active"`
-	CreatedBy       uuid.UUID `gorm:"type:uuid" json:"created_by"`
-	CreatedAt       time.Time `gorm:"autoCreateTime" json:"created_at"`
+	ValidFrom       time.Time  `gorm:"not null" json:"valid_from"`
+	ValidUntil      time.Time  `gorm:"not null" json:"valid_until"`
+	IsActive        bool       `gorm:"default:true" json:"is_active"`
+	CreatedBy       uuid.UUID  `gorm:"type:uuid" json:"created_by"`
+	TargetUserID    *uuid.UUID `gorm:"type:uuid;index" json:"target_user_id,omitempty"`
+	CreatedAt       time.Time  `gorm:"autoCreateTime" json:"created_at"`
 
-	Creator *User `gorm:"foreignKey:CreatedBy" json:"creator,omitempty"`
+	Creator    *User `gorm:"foreignKey:CreatedBy" json:"creator,omitempty"`
+	TargetUser *User `gorm:"foreignKey:TargetUserID" json:"target_user,omitempty"`
 }
 
 type PromoUsage struct {

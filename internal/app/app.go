@@ -10,6 +10,7 @@ import (
 	orderhandler "instant_delivery_go/internal/handler/order"
 	paymenthandler "instant_delivery_go/internal/handler/payment"
 	placeshandler "instant_delivery_go/internal/handler/places"
+	promohandler "instant_delivery_go/internal/handler/promo"
 	riderhandler "instant_delivery_go/internal/handler/rider"
 	uploadhandler "instant_delivery_go/internal/handler/upload"
 	userhandler "instant_delivery_go/internal/handler/user"
@@ -40,6 +41,7 @@ type App struct {
 	addressRepo   repository.AddressRepo
 	paymentRepo   repository.PaymentRepo
 	earningRepo   repository.EarningRepo
+	promoRepo     repository.PromoRepo
 
 	// Services
 	authService    *service.AuthService
@@ -49,6 +51,7 @@ type App struct {
 	notifService   *service.NotificationService
 	addressService *service.AddressService
 	paymentService *service.PaymentService
+	promoService   *service.PromoService
 
 	// Handlers
 	authHandler    *userhandler.AuthHandler
@@ -59,6 +62,7 @@ type App struct {
 	notifHandler   *userhandler.NotificationHandler
 	addressHandler *userhandler.AddressHandler
 	paymentHandler *paymenthandler.PaymentHandler
+	promoHandler   *promohandler.PromoHandler
 }
 
 func New(db *gorm.DB, hub *ws.Hub) *App {
@@ -76,6 +80,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.addressRepo = repository.NewAddressRepository(db)
 	a.paymentRepo = repository.NewPaymentRepository(db)
 	a.earningRepo = repository.NewEarningRepository(db)
+	a.promoRepo = repository.NewPromoRepo(db)
 
 	_ = a.configRepo.SeedDefaults()
 
@@ -95,7 +100,8 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 		log.Printf("[WARN] FCM push notifications disabled: %v", initErr)
 	}
 
-	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, a.paymentRepo, a.earningRepo, hub, a.notifService)
+	a.promoService = service.NewPromoService(a.promoRepo)
+	a.orderService = service.NewOrderService(a.orderRepo, a.userRepo, a.configRepo, a.routeRepo, a.paymentRepo, a.earningRepo, a.promoRepo, a.promoService, hub, a.notifService)
 	a.addressService = service.NewAddressService(a.addressRepo)
 
 	sslClient := sslcommerz.NewClient(
@@ -111,10 +117,11 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	a.userHandler = userhandler.NewUserHandler(a.userService)
 	a.riderHandler = riderhandler.NewRiderHandler(a.riderService, a.orderService)
 	a.orderHandler = orderhandler.NewOrderHandler(a.orderService)
-	a.adminHandler = adminhandler.NewAdminHandler(a.configRepo, a.analyticsRepo, a.auditRepo, a.userRepo, a.notifService)
+	a.adminHandler = adminhandler.NewAdminHandler(a.configRepo, a.analyticsRepo, a.auditRepo, a.userRepo, a.notifService, a.promoService)
 	a.notifHandler = userhandler.NewNotificationHandler(a.notifService)
 	a.addressHandler = userhandler.NewAddressHandler(a.addressService)
 	a.paymentHandler = paymenthandler.NewPaymentHandler(a.paymentService)
+	a.promoHandler = promohandler.NewPromoHandler(a.promoService)
 
 	return a
 }
@@ -194,6 +201,8 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		admin.GET("/analytics/top-riders", a.adminHandler.GetTopRiders)
 		// Audit trail
 		admin.GET("/audit-logs", a.adminHandler.GetAuditLogs)
+		// Promo Codes
+		admin.POST("/promos", a.adminHandler.CreatePromo)
 		// Promotional broadcasts
 		admin.POST("/broadcast-sms", a.adminHandler.BroadcastSMS)
 		admin.POST("/broadcast-notification", a.adminHandler.BroadcastNotification)
@@ -239,6 +248,13 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		orders.GET("/:order_id", a.orderHandler.GetOrder)
 		orders.GET("/:order_id/rider-location", a.orderHandler.GetRiderLocation)
 		orders.GET("/:order_id/events", a.orderHandler.GetOrderEvents)
+	}
+
+	// ── Promos (protected) ─────────────────────────────────────────────────────
+	promos := router.Group("/api/promos")
+	promos.Use(middleware.AuthMiddleware())
+	{
+		promos.GET("/active", a.promoHandler.GetActivePromos)
 	}
 
 	// ── Payments ──────────────────────────────────────────────────────────────

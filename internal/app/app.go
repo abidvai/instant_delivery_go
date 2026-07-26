@@ -130,15 +130,15 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 	// ── Auth (public) ──────────────────────────────────────────────────────────
 	auth := router.Group("/api/user/auth")
 	{
-		auth.POST("/signup", middleware.RateLimitByIP("signup", 5, time.Hour), a.authHandler.Signup)
-		auth.POST("/verify-phone", middleware.RateLimitByIP("verify-phone", 10, 5*time.Minute), a.authHandler.VerifyPhone)
-		auth.POST("/login", middleware.RateLimitByIP("login", 10, 5*time.Minute), a.authHandler.Login)
-		auth.POST("/refresh", middleware.RateLimitByIP("refresh", 20, 5*time.Minute), a.authHandler.RefreshToken)
+		auth.POST("/signup", middleware.RateLimitByIP("signup", 1000, time.Hour), a.authHandler.Signup)
+		auth.POST("/verify-phone", middleware.RateLimitByIP("verify-phone", 1000, 5*time.Minute), a.authHandler.VerifyPhone)
+		auth.POST("/login", middleware.RateLimitByIP("login", 1000, 5*time.Minute), a.authHandler.Login)
+		auth.POST("/refresh", middleware.RateLimitByIP("refresh", 2000, 5*time.Minute), a.authHandler.RefreshToken)
 		auth.POST("/logout", a.authHandler.Logout)
-		auth.POST("/google", middleware.RateLimitByIP("google-auth", 10, 5*time.Minute), a.authHandler.GoogleAuth)
-		auth.POST("/forgot-password", middleware.RateLimitByIP("forgot-password", 5, 15*time.Minute), a.authHandler.ForgotPassword)
-		auth.POST("/verify-reset-otp", middleware.RateLimitByIP("verify-reset-otp", 10, 15*time.Minute), a.authHandler.VerifyResetOTP)
-		auth.POST("/reset-password", middleware.RateLimitByIP("reset-password", 10, 15*time.Minute), a.authHandler.ResetPassword)
+		auth.POST("/google", middleware.RateLimitByIP("google-auth", 1000, 5*time.Minute), a.authHandler.GoogleAuth)
+		auth.POST("/forgot-password", middleware.RateLimitByIP("forgot-password", 1000, 15*time.Minute), a.authHandler.ForgotPassword)
+		auth.POST("/verify-reset-otp", middleware.RateLimitByIP("verify-reset-otp", 1000, 15*time.Minute), a.authHandler.VerifyResetOTP)
+		auth.POST("/reset-password", middleware.RateLimitByIP("reset-password", 1000, 15*time.Minute), a.authHandler.ResetPassword)
 	}
 
 	// ── Upload (protected) ────────────────────────────────────────────────────
@@ -221,7 +221,7 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		// Delivery OTP flow
 		rider.POST("/orders/:order_id/pickup", a.riderHandler.ConfirmPickup)
 		rider.POST("/orders/:order_id/generate-otp", a.riderHandler.GenerateDeliveryOTP)
-		rider.POST("/orders/:order_id/verify-otp", middleware.RateLimitByIP("verify-delivery-otp", 10, 5*time.Minute), a.riderHandler.VerifyDeliveryOTP)
+		rider.POST("/orders/:order_id/verify-otp", middleware.RateLimitByIP("verify-delivery-otp", 1000, 5*time.Minute), a.riderHandler.VerifyDeliveryOTP)
 		rider.POST("/orders/:order_id/drop", a.riderHandler.DropOrder)
 		// Route stop management
 		rider.GET("/route", a.riderHandler.GetActiveRoute)

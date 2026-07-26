@@ -15,11 +15,14 @@ type alphaSMSResponse struct {
 }
 
 // Send sends an SMS via AlphaSMS (api.sms.net.bd).
-// Requires ALPHASMS_API_KEY env var. Falls back to stdout in dev.
+// Requires ALPHASMS_API_KEY env var. Always prints to stdout in dev/testing.
 func Send(to, message string) error {
+	fmt.Printf("\n======================================================\n")
+	fmt.Printf("[SMS / DEV TESTING] To: %s\n%s\n", to, message)
+	fmt.Printf("======================================================\n\n")
+
 	apiKey := os.Getenv("ALPHASMS_API_KEY")
 	if apiKey == "" {
-		fmt.Printf("[SMS DEV] To: %s | Message: %s\n", to, message)
 		return nil
 	}
 

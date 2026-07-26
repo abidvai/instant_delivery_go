@@ -567,6 +567,10 @@ func (s *OrderService) GenerateDeliveryOTP(riderUserID string, orderID string) e
 		return fmt.Errorf("failed to generate delivery OTP: %w", err)
 	}
 
+	fmt.Printf("\n======================================================\n")
+	fmt.Printf("[DELIVERY OTP CODE] Order ID: %s | OTP: %s\n", orderID, code)
+	fmt.Printf("======================================================\n\n")
+
 	message := fmt.Sprintf(
 		"[Instant Delivery] Your delivery OTP is: %s\nShare this code with your rider to confirm order. Valid for 10 minutes.",
 		code,

@@ -1610,6 +1610,7 @@ func (s *OrderService) GetRiderEarningsSummary(riderUserID string) (map[string]i
 		"total_platform_fee": fee,
 		"total_net_bdt":      net,
 		"wallet_balance":     rider.WalletBalance,
+		"total_deliveries":   rider.TotalDeliveries,
 	}, nil
 }
 

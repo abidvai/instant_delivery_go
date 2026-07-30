@@ -361,6 +361,15 @@ func (h *OrderHandler) GetRiderEarnings(c *gin.Context) {
 
 	earnings, total, err := h.orderService.GetRiderEarnings(riderUserID.(string), limit, offset)
 	if err != nil {
+		if err.Error() == "rider profile not found" {
+			response.Success(c, http.StatusOK, "Earnings fetched", gin.H{
+				"earnings": []interface{}{},
+				"total":    0,
+				"limit":    limit,
+				"offset":   offset,
+			})
+			return
+		}
 		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
 		return
 	}
@@ -388,6 +397,16 @@ func (h *OrderHandler) GetRiderEarningsSummary(c *gin.Context) {
 
 	summary, err := h.orderService.GetRiderEarningsSummary(riderUserID.(string))
 	if err != nil {
+		if err.Error() == "rider profile not found" {
+			response.Success(c, http.StatusOK, "Earnings summary fetched", map[string]interface{}{
+				"total_gross_bdt":    0.0,
+				"total_platform_fee": 0.0,
+				"total_net_bdt":      0.0,
+				"wallet_balance":     0.0,
+				"total_deliveries":   0,
+			})
+			return
+		}
 		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
 		return
 	}

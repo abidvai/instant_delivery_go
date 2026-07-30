@@ -17,9 +17,15 @@ func init() {
 	if addr == "" {
 		addr = "localhost:6379"
 	}
-	Client = redis.NewClient(&redis.Options{
-		Addr:     addr,
-		Password: os.Getenv("REDIS_PASSWORD"),
-		DB:       0,
-	})
+	
+	if len(addr) > 8 && (addr[:8] == "redis://" || addr[:9] == "rediss://") {
+		opt, _ := redis.ParseURL(addr)
+		Client = redis.NewClient(opt)
+	} else {
+		Client = redis.NewClient(&redis.Options{
+			Addr:     addr,
+			Password: os.Getenv("REDIS_PASSWORD"),
+			DB:       0,
+		})
+	}
 }

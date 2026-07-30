@@ -142,7 +142,7 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 	}
 
 	// ── Upload (protected) ────────────────────────────────────────────────────
-	router.POST("/api/upload", middleware.AuthMiddleware(), uploadhandler.Upload)
+	router.POST("/api/upload", uploadhandler.Upload)
 
 	// ── Places / Maps (protected) ─────────────────────────────────────────────
 	places := router.Group("/api/places")

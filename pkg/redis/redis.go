@@ -6,6 +6,7 @@ package redis
 
 import (
 	"os"
+	"strings"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -17,9 +18,18 @@ func init() {
 	if addr == "" {
 		addr = "localhost:6379"
 	}
-	Client = redis.NewClient(&redis.Options{
-		Addr:     addr,
-		Password: os.Getenv("REDIS_PASSWORD"),
-		DB:       0,
-	})
+	
+	if strings.HasPrefix(addr, "redis://") || strings.HasPrefix(addr, "rediss://") {
+		opt, err := redis.ParseURL(addr)
+		if err != nil {
+			panic("Invalid REDIS_ADDR url: " + err.Error())
+		}
+		Client = redis.NewClient(opt)
+	} else {
+		Client = redis.NewClient(&redis.Options{
+			Addr:     addr,
+			Password: os.Getenv("REDIS_PASSWORD"),
+			DB:       0,
+		})
+	}
 }

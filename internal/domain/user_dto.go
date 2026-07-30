@@ -1,7 +1,7 @@
 package domain
 
 type UpdateProfileRequest struct {
-	Name         string `json:"name" binding:"required"`
+	Name         string `json:"name"`
 	ProfilePhoto string `json:"profile_photo"`
 }
 

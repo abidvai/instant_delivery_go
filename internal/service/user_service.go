@@ -72,7 +72,9 @@ func (s *UserService) UpdateProfile(userID string, req *domain.UpdateProfileRequ
 		return nil, errors.New("user not found")
 	}
 
-	user.Name = req.Name
+	if req.Name != "" {
+		user.Name = req.Name
+	}
 	if req.ProfilePhoto != "" {
 		user.ProfilePhoto = req.ProfilePhoto
 	}

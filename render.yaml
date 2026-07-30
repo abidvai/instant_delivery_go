@@ -1,0 +1,56 @@
+services:
+  # Go Web App - Docker runtime
+  - type: web
+    name: instant-delivery-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    envVars:
+      - key: PORT
+        value: 8080
+      - key: DB_HOST
+        fromDatabase:
+          name: instant-delivery-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: instant-delivery-db
+          property: port
+      - key: DB_USER
+        fromDatabase:
+          name: instant-delivery-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: instant-delivery-db
+          property: password
+      - key: DB_NAME
+        fromDatabase:
+          name: instant-delivery-db
+          property: database
+      - key: REDIS_ADDR
+        fromService:
+          name: instant-delivery-redis
+          type: redis
+          property: connectionString
+      # Render Dashboard এ manually set করো:
+      - key: JWT_SECRET
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+
+databases:
+  - name: instant-delivery-db
+    databaseName: instant_delivery
+    user: postgres
+    plan: free
+    # NOTE: PostGIS এর জন্য deploy এর পরে psql connect করে run করো:
+    # CREATE EXTENSION IF NOT EXISTS postgis;
+    # CREATE EXTENSION IF NOT EXISTS postgis_topology;
+
+  - name: instant-delivery-redis
+    type: redis
+    plan: free
+    ipAllowList: []

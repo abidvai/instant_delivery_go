@@ -69,7 +69,7 @@ type pushJob struct {
 func NewNotificationService(repo repository.NotificationRepo, userRepo repository.UserRepo) (*NotificationService, error) {
 	client, err := firebasepkg.NewMessagingClient()
 	if err != nil {
-		return nil, fmt.Errorf("firebase messaging client: %w", err)
+		fmt.Printf("[WARN] FCM push notifications disabled, DB history still active: %v\n", err)
 	}
 	svc := &NotificationService{
 		msgClient: client,
@@ -203,21 +203,22 @@ func (s *NotificationService) worker() {
 		}
 
 		// Deliver via FCM to all registered device tokens
-		tokens, err := s.repo.GetTokensByUserID(job.UserID)
-		if err != nil || len(tokens) == 0 {
-			continue
-		}
-		for _, token := range tokens {
-			_, err := s.msgClient.Send(ctx, &messaging.Message{
-				Token: token,
-				Notification: &messaging.Notification{
-					Title: job.Title,
-					Body:  job.Body,
-				},
-				Data: job.Data,
-			})
-			if err != nil && messaging.IsRegistrationTokenNotRegistered(err) {
-				_ = s.repo.DeleteToken(token)
+		if s.msgClient != nil {
+			tokens, err := s.repo.GetTokensByUserID(job.UserID)
+			if err == nil && len(tokens) > 0 {
+				for _, token := range tokens {
+					_, err := s.msgClient.Send(ctx, &messaging.Message{
+						Token: token,
+						Notification: &messaging.Notification{
+							Title: job.Title,
+							Body:  job.Body,
+						},
+						Data: job.Data,
+					})
+					if err != nil && messaging.IsRegistrationTokenNotRegistered(err) {
+						_ = s.repo.DeleteToken(token)
+					}
+				}
 			}
 		}
 	}

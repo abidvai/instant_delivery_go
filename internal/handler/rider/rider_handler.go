@@ -366,3 +366,25 @@ func (h *RiderHandler) ReuploadDocument(c *gin.Context) {
 	}
 	response.Success(c, http.StatusOK, "Document re-uploaded and pending admin review", nil)
 }
+
+// GetAvailableOrders fetches all OPEN orders near the rider
+// GET /api/rider/orders/available
+func (h *RiderHandler) GetAvailableOrders(c *gin.Context) {
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Error(c, http.StatusUnauthorized, "Unauthorized", nil)
+		return
+	}
+
+	orders, err := h.orderService.GetAvailableOrders(userID.(string))
+	if err != nil {
+		status := http.StatusInternalServerError
+		if err.Error() == "invalid rider ID" || err.Error() == "rider profile not found" {
+			status = http.StatusBadRequest
+		}
+		response.Error(c, status, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Available orders fetched successfully", orders)
+}

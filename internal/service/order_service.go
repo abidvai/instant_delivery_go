@@ -621,28 +621,30 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 		return err
 	}
 
+	rider, err := s.orderRepo.GetRiderByUserID(riderUUID)
+	if err != nil || rider == nil {
+		return errors.New("rider profile not found")
+	}
+
 	// Atomically increment total_deliveries — avoids read-modify-write race when
 	// a rider completes multiple deliveries concurrently (batch orders).
-	if err := s.orderRepo.AtomicIncrDeliveries(riderUUID); err != nil {
-		fmt.Printf("[ERROR] VerifyDeliveryOTP: failed to increment deliveries for rider %s: %v\n", riderUUID, err)
+	if err := s.orderRepo.AtomicIncrDeliveries(rider.ID); err != nil {
+		fmt.Printf("[ERROR] VerifyDeliveryOTP: failed to increment deliveries for rider %s: %v\n", rider.ID, err)
 	}
 
 	// Non-counter fields (BecameIdleAt, route cleanup) still use a full load+save
 	// because they're conditional, low-frequency, and don't share write contention.
-	rider, err := s.orderRepo.GetRiderByUserID(riderUUID)
-	if err == nil && rider != nil {
-		if err := s.routeRepo.MarkStopArrivedByOrder(order.ID, "DROP"); err != nil {
-			fmt.Printf("[WARN] VerifyDeliveryOTP: MarkStopArrivedByOrder error: %v\n", err)
-		}
-		if remaining, cErr := s.orderRepo.GetActiveOrderCount(rider.ID); cErr == nil && remaining == 0 {
-			rider.BecameIdleAt = time.Now().UTC()
-			if route, rErr := s.routeRepo.GetActiveRoute(rider.ID); rErr == nil && route != nil {
-				if err := s.routeRepo.CompleteRoute(route.ID); err != nil {
-					fmt.Printf("[WARN] VerifyDeliveryOTP: CompleteRoute error: %v\n", err)
-				}
+	if err := s.routeRepo.MarkStopArrivedByOrder(order.ID, "DROP"); err != nil {
+		fmt.Printf("[WARN] VerifyDeliveryOTP: MarkStopArrivedByOrder error: %v\n", err)
+	}
+	if remaining, cErr := s.orderRepo.GetActiveOrderCount(rider.ID); cErr == nil && remaining == 0 {
+		rider.BecameIdleAt = time.Now().UTC()
+		if route, rErr := s.routeRepo.GetActiveRoute(rider.ID); rErr == nil && route != nil {
+			if err := s.routeRepo.CompleteRoute(route.ID); err != nil {
+				fmt.Printf("[WARN] VerifyDeliveryOTP: CompleteRoute error: %v\n", err)
 			}
-			_ = s.orderRepo.UpdateRider(rider)
 		}
+		_ = s.orderRepo.UpdateRider(rider)
 	}
 	_ = s.orderRepo.AppendOrderEvent(&domain.OrderEvent{
 		OrderID:   order.ID,
@@ -1896,4 +1898,21 @@ func (s *OrderService) expireStaleOrders() {
 func (s *OrderService) broadcastOrderCancelled(orderID string) {
 	payload, _ := json.Marshal(map[string]string{"order_id": orderID})
 	s.hub.BroadcastToRiders(ws.Message{Type: "ORDER_CANCELLED", Payload: payload})
+}
+
+// GetAvailableOrders returns all OPEN orders near the rider
+func (s *OrderService) GetAvailableOrders(riderUserID string) ([]domain.Order, error) {
+	riderUUID, err := uuid.Parse(riderUserID)
+	if err != nil {
+		return nil, errors.New("invalid rider ID")
+	}
+	
+
+	rider, err := s.orderRepo.GetRiderByUserID(riderUUID)
+	if err != nil || rider == nil {
+		return nil, errors.New("rider profile not found")
+	}
+
+	maxDistMeters := s.routeProximityMeters()
+	return s.orderRepo.GetAvailableOrders(rider.ID, maxDistMeters)
 }

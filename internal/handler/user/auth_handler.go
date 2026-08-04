@@ -30,7 +30,7 @@ func (h *AuthHandler) Signup(c *gin.Context) {
 	result, err := h.authService.Signup(&req)
 	if err != nil {
 		status := http.StatusInternalServerError
-		if err.Error() == "phone number already registered" {
+		if err.Error() == "phone number already registered" || err.Error() == "email address already registered" {
 			status = http.StatusConflict
 		}
 		response.Error(c, status, err.Error(), nil)

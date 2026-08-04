@@ -218,6 +218,7 @@ func (a *App) RegisterRoutes(router *gin.Engine) {
 		rider.PUT("/status", a.riderHandler.SetOnlineStatus)
 		rider.PUT("/location", a.riderHandler.UpdateLocation)
 		rider.GET("/orders/history", a.orderHandler.GetRiderOrderHistory)
+		rider.GET("/orders/available", a.riderHandler.GetAvailableOrders)
 		// Delivery OTP flow
 		rider.POST("/orders/:order_id/pickup", a.riderHandler.ConfirmPickup)
 		rider.POST("/orders/:order_id/generate-otp", a.riderHandler.GenerateDeliveryOTP)

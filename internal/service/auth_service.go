@@ -62,6 +62,17 @@ func (s *AuthService) Signup(req *domain.SignupRequest) (map[string]string, erro
 		}, nil
 	}
 
+	// 1.5 Check duplicate email
+	if req.Email != "" {
+		existingEmail, err := s.userRepo.GetUserByEmail(req.Email)
+		if err != nil {
+			return nil, err
+		}
+		if existingEmail != nil {
+			return nil, errors.New("email address already registered")
+		}
+	}
+
 	// 2. Hash password
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {

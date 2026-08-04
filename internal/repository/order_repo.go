@@ -591,3 +591,18 @@ func (r *OrderRepository) CountCustomerCancellations(customerID string, since ti
 		Count(&count).Error
 	return count, err
 }
+
+func (r *OrderRepository) GetAvailableOrders(riderID uuid.UUID, maxDistanceMeters float64) ([]domain.Order, error) {
+	var orders []domain.Order
+	err := r.db.Raw(`
+		SELECT o.* 
+		FROM orders o
+		JOIN riders r ON r.id = ?
+		WHERE o.status = 'OPEN' 
+		  AND r.current_location IS NOT NULL
+		  AND ST_Distance(o.pickup_location::geography, r.current_location::geography) <= ?
+		ORDER BY o.created_at DESC
+		LIMIT 50
+	`, riderID, maxDistanceMeters).Scan(&orders).Error
+	return orders, err
+}

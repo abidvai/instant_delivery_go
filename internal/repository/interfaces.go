@@ -49,6 +49,7 @@ type RiderRepo interface {
 
 // OrderRepo defines all DB operations for orders, claims, and events.
 type OrderRepo interface {
+	GetAvailableOrders(riderID uuid.UUID, maxDistanceMeters float64) ([]domain.Order, error)
 	CreateOrder(order *domain.Order) error
 	GetOrderByID(orderID string) (*domain.Order, error)
 	UpdateOrderStatus(orderID string, status string) error

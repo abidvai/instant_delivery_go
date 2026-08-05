@@ -15,10 +15,10 @@ type ChatConversation struct {
 	CreatedAt  time.Time `gorm:"autoCreateTime" json:"created_at"`
 	ClosedAt   time.Time `json:"closed_at"`
 
-	Order    *Order         `gorm:"foreignKey:OrderID" json:"order,omitempty"`
-	Customer *User          `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
-	Rider    *Rider         `gorm:"foreignKey:RiderID" json:"rider,omitempty"`
-	Messages []ChatMessage  `gorm:"foreignKey:ConversationID" json:"messages"`
+	Order    *Order        `gorm:"foreignKey:OrderID" json:"order,omitempty"`
+	Customer *User         `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
+	Rider    *Rider        `gorm:"foreignKey:RiderID" json:"rider,omitempty"`
+	Messages []ChatMessage `gorm:"foreignKey:ConversationID" json:"messages"`
 }
 
 type ChatMessage struct {

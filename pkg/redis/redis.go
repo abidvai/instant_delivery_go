@@ -17,7 +17,7 @@ func init() {
 	if addr == "" {
 		addr = "localhost:6379"
 	}
-	
+
 	if len(addr) > 8 && (addr[:8] == "redis://" || addr[:9] == "rediss://") {
 		opt, _ := redis.ParseURL(addr)
 		Client = redis.NewClient(opt)

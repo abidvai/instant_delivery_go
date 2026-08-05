@@ -10,9 +10,9 @@ import (
 )
 
 const (
-	sandboxInitURL    = "https://sandbox.sslcommerz.com/gwprocess/v4/api.php"
-	sandboxValidURL   = "https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php"
-	productionInitURL = "https://securepay.sslcommerz.com/gwprocess/v4/api.php"
+	sandboxInitURL     = "https://sandbox.sslcommerz.com/gwprocess/v4/api.php"
+	sandboxValidURL    = "https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php"
+	productionInitURL  = "https://securepay.sslcommerz.com/gwprocess/v4/api.php"
 	productionValidURL = "https://securepay.sslcommerz.com/validator/api/validationserverAPI.php"
 )
 
@@ -27,13 +27,13 @@ func NewClient(storeID, storePass string, sandbox bool) *Client {
 }
 
 type InitRequest struct {
-	TranID      string
-	Amount      float64
-	Currency    string // BDT
-	SuccessURL  string
-	FailURL     string
-	CancelURL   string
-	IPNURL      string
+	TranID     string
+	Amount     float64
+	Currency   string // BDT
+	SuccessURL string
+	FailURL    string
+	CancelURL  string
+	IPNURL     string
 
 	CustomerName  string
 	CustomerEmail string

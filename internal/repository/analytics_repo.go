@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	overviewCacheTTL    = 2 * time.Minute
-	timeseriesCacheTTL  = 5 * time.Minute
-	topRidersCacheTTL   = 5 * time.Minute
+	overviewCacheTTL   = 2 * time.Minute
+	timeseriesCacheTTL = 5 * time.Minute
+	topRidersCacheTTL  = 5 * time.Minute
 )
 
 type AnalyticsRepository struct {

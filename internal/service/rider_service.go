@@ -11,8 +11,8 @@ import (
 
 	"instant_delivery_go/internal/domain"
 	"instant_delivery_go/internal/repository"
-	"instant_delivery_go/pkg/cache"
 	ws "instant_delivery_go/internal/websocket"
+	"instant_delivery_go/pkg/cache"
 )
 
 const riderProfileCacheTTL = 10 * time.Minute
@@ -22,10 +22,10 @@ func riderProfileCacheKey(userID string) string {
 }
 
 type RiderService struct {
-	riderRepo  repository.RiderRepo   // interface
-	userRepo   repository.UserRepo    // interface
-	orderRepo  repository.OrderRepo   // interface
-	configRepo repository.ConfigRepo  // interface
+	riderRepo  repository.RiderRepo  // interface
+	userRepo   repository.UserRepo   // interface
+	orderRepo  repository.OrderRepo  // interface
+	configRepo repository.ConfigRepo // interface
 	hub        *ws.Hub
 }
 

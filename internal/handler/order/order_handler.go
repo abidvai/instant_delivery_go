@@ -35,7 +35,7 @@ func (h *OrderHandler) EstimateFare(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "pickup_lat, pickup_lng, drop_lat, drop_lng are required", nil)
 		return
 	}
-	
+
 	customerUserID, exists := c.Get("user_id")
 	var customerID string
 	if exists {
@@ -509,4 +509,3 @@ func (h *OrderHandler) GetOrderLocationHistory(c *gin.Context) {
 
 	response.Success(c, http.StatusOK, "Order location history fetched successfully", history)
 }
-

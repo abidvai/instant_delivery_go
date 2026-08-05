@@ -19,7 +19,7 @@ func userProfileCacheKey(userID string) string {
 }
 
 type UserService struct {
-	userRepo  repository.UserRepo  // interface
+	userRepo  repository.UserRepo     // interface
 	auditRepo repository.AuditLogRepo // interface
 }
 

@@ -132,4 +132,3 @@ func (r *RouteRepository) CompleteRoute(routeID uuid.UUID) error {
 func (r *RouteRepository) DeleteStopsByOrder(orderID uuid.UUID) error {
 	return r.db.Where("order_id = ?", orderID).Delete(&domain.RouteStop{}).Error
 }
-

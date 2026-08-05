@@ -7,14 +7,14 @@ import (
 )
 
 type Rider struct {
-	ID              uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
-	UserID          uuid.UUID `gorm:"type:uuid;unique;not null" json:"user_id"`
+	ID     uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	UserID uuid.UUID `gorm:"type:uuid;unique;not null" json:"user_id"`
 	// IsOnline is indexed so "find all online riders" is an index lookup, not a
 	// full table scan, regardless of how many total riders are registered.
-	IsOnline        bool      `gorm:"default:false;index" json:"is_online"`
-	Status          string    `gorm:"type:varchar;default:'offline'" json:"status"`
-	CurrentLat      float64   `json:"current_lat"`
-	CurrentLng      float64   `json:"current_lng"`
+	IsOnline   bool    `gorm:"default:false;index" json:"is_online"`
+	Status     string  `gorm:"type:varchar;default:'offline'" json:"status"`
+	CurrentLat float64 `json:"current_lat"`
+	CurrentLng float64 `json:"current_lng"`
 	// CurrentLocation mirrors CurrentLat/CurrentLng as a PostGIS POINT, kept in
 	// sync in the same UPDATE_LOCATION write. A GiST index on this column lets
 	// Postgres use ST_DWithin to cheaply skip riders that are obviously too far
@@ -23,7 +23,7 @@ type Rider struct {
 	// Create/Save with the Go zero value — an empty string isn't valid
 	// geometry and Postgres rejects the insert. It's only ever set via the
 	// explicit gorm.Expr(ST_SetSRID(...)) raw update in the WS location handler.
-	CurrentLocation *string   `gorm:"->;type:geometry(POINT,4326)" json:"-"`
+	CurrentLocation *string `gorm:"->;type:geometry(POINT,4326)" json:"-"`
 	// BecameIdleAt is set whenever the rider goes online, or finishes their
 	// last active order, with no other active order — i.e. it tracks "since
 	// when has this rider had nothing to do." Used to rank idle riders by
@@ -39,9 +39,9 @@ type Rider struct {
 	CreatedAt       time.Time `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt       time.Time `gorm:"autoUpdateTime" json:"updated_at"`
 
-	User      *User            `gorm:"foreignKey:UserID" json:"user,omitempty"`
-	Vehicles  []Vehicle        `gorm:"foreignKey:RiderID" json:"vehicles"`
-	Locations []RiderLocation  `gorm:"foreignKey:RiderID" json:"locations"`
+	User      *User           `gorm:"foreignKey:UserID" json:"user,omitempty"`
+	Vehicles  []Vehicle       `gorm:"foreignKey:RiderID" json:"vehicles"`
+	Locations []RiderLocation `gorm:"foreignKey:RiderID" json:"locations"`
 }
 
 type Vehicle struct {
@@ -91,5 +91,3 @@ type RiderDocument struct {
 
 	User *User `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
-
-

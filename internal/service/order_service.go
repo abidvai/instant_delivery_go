@@ -548,10 +548,6 @@ func (s *OrderService) GenerateDeliveryOTP(riderUserID string, orderID string) e
 		return fmt.Errorf("order is in '%s' state; OTP can only be generated for PICKED_UP orders", order.Status)
 	}
 
-	if order.PaymentMethod == "SSLCOMMERZ" && order.PaymentStatus != "paid" {
-		return errors.New("Customer has not completed payment yet! Please tell the customer to pay from their app before OTP can be generated.")
-	}
-
 	riderUUID, err := uuid.Parse(riderUserID)
 	if err != nil {
 		return errors.New("invalid rider ID")

@@ -3,10 +3,10 @@ package domain
 import "time"
 
 type SignupRequest struct {
-	Name         string `json:"name" binding:"required"`
-	Phone        string `json:"phone" binding:"required"`
-	Email        string `json:"email"`
-	Password     string `json:"password" binding:"required,min=6"`
+	Name     string `json:"name" binding:"required"`
+	Phone    string `json:"phone" binding:"required"`
+	Email    string `json:"email"`
+	Password string `json:"password" binding:"required,min=6"`
 	// admin is deliberately excluded — admin accounts are never created via
 	// public signup (see tools/create_admin).
 	Role         Role   `json:"role" binding:"required,oneof=customer rider shop_owner"`

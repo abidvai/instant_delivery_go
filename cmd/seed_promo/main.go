@@ -27,7 +27,7 @@ func main() {
 		MinOrderValue:  100,
 		MaxUses:        1000,
 		MaxUsesPerUser: 3,
-		ValidFrom:      time.Now().Add(-24 * time.Hour), // Valid from yesterday
+		ValidFrom:      time.Now().Add(-24 * time.Hour),     // Valid from yesterday
 		ValidUntil:     time.Now().Add(30 * 24 * time.Hour), // Valid for 30 days
 		IsActive:       true,
 		CreatedBy:      admin.ID,

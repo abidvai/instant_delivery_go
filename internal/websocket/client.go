@@ -96,7 +96,6 @@ func (c *Client) ReadPump(ctx context.Context) {
 			}
 			fmt.Printf("[DEBUG] UPDATE_LOCATION received for %s: lat=%f lng=%f\n", c.userID, locReq.Lat, locReq.Lng)
 
-
 			// Same repository methods as the REST PUT /api/rider/location fallback
 			// (internal/service/rider_service.go UpdateLocation) — the two
 			// transports can never drift on what a location update actually does.

@@ -41,10 +41,10 @@ type Order struct {
 	CreatedAt       time.Time  `gorm:"autoCreateTime;index" json:"created_at"`
 	UpdatedAt       time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
 
-	Customer      *User    `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
-	PickupAddress *Address `gorm:"foreignKey:PickupAddressID" json:"pickup_address,omitempty"`
-	DropAddress   *Address `gorm:"foreignKey:DropAddressID" json:"drop_address,omitempty"`
-	Payment       *Payment `gorm:"foreignKey:OrderID" json:"payment,omitempty"`
+	Customer      *User       `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
+	PickupAddress *Address    `gorm:"foreignKey:PickupAddressID" json:"pickup_address,omitempty"`
+	DropAddress   *Address    `gorm:"foreignKey:DropAddressID" json:"drop_address,omitempty"`
+	Payment       *Payment    `gorm:"foreignKey:OrderID" json:"payment,omitempty"`
 	Claim         *OrderClaim `gorm:"foreignKey:OrderID" json:"claim,omitempty"`
 }
 

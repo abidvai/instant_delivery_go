@@ -55,10 +55,10 @@ type OrderHistoryItemDTO struct {
 
 // OrderRiderDTO — populated in customer-facing responses when a rider is assigned.
 type OrderRiderDTO struct {
-	ID           string  `json:"id"`
-	Name         string  `json:"name"`
-	Phone        string  `json:"phone"`
-	ProfilePhoto string  `json:"profile_photo"`
+	ID           string             `json:"id"`
+	Name         string             `json:"name"`
+	Phone        string             `json:"phone"`
+	ProfilePhoto string             `json:"profile_photo"`
 	Rating       float64            `json:"rating,omitempty"`
 	VehicleType  string             `json:"vehicle_type,omitempty"`
 	Vehicle      *VehicleProfileDTO `json:"vehicle,omitempty"`
@@ -93,5 +93,3 @@ type RiderLocationHistoryPointDTO struct {
 	Heading   float64   `json:"heading,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
-
-

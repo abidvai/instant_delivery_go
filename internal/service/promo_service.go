@@ -34,7 +34,7 @@ func (s *PromoService) ValidateAndCalculateDiscount(code string, customerID uuid
 	if !promo.IsActive {
 		return 0, nil, errors.New("this promo code is no longer active")
 	}
-	
+
 	if promo.TargetUserID != nil && *promo.TargetUserID != customerID {
 		return 0, nil, errors.New("this promo code is not applicable to you")
 	}

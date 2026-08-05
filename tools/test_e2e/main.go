@@ -343,7 +343,7 @@ func main() {
 	// 13. Rider Sends Live Location update over WebSocket
 	fmt.Println("\n[Step 11] Rider sending live location update over WebSocket...")
 	riderLocPayload := wsEnvelope{
-		Type: "UPDATE_LOCATION",
+		Type:    "UPDATE_LOCATION",
 		Payload: json.RawMessage(fmt.Sprintf(`{"lat":23.8115,"lng":90.4130,"order_id":"%s"}`, orderID)),
 	}
 	if err := wsjson.Write(ctx, riderWS, riderLocPayload); err != nil {

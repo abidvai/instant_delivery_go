@@ -54,22 +54,22 @@ const (
 )
 
 type User struct {
-	ID                 uuid.UUID      `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
-	Name               string         `gorm:"type:varchar;not null" json:"name"`
-	Phone              string         `gorm:"type:varchar;unique;not null" json:"phone"`
-	Email              string         `gorm:"type:varchar;unique" json:"email"`
-	Password           string         `gorm:"type:varchar;not null" json:"-"`
-	GoogleID           *string        `gorm:"type:varchar;uniqueIndex" json:"google_id,omitempty"`
-	IsEmailVerified    bool           `gorm:"default:false" json:"is_email_verified"`
-	IsPhoneVerified    bool           `gorm:"default:false" json:"is_phone_verified"`
-	VerificationStatus string         `gorm:"type:varchar;default:'unverified';index" json:"verification_status"`
-	ProfilePhoto       string         `gorm:"type:varchar" json:"profile_photo"`
-	Status             string         `gorm:"type:varchar;default:'active'" json:"status"`
-	Role                    Role                     `gorm:"type:varchar;not null;index" json:"role"`
-	PreferredPaymentMethod  string                   `gorm:"type:varchar;default:'COD'" json:"preferred_payment_method"`
-	NotificationPreferences NotificationPreferences  `gorm:"type:jsonb;default:'{}'" json:"notification_preferences"`
-	CreatedAt               time.Time                `gorm:"autoCreateTime" json:"created_at"`
-	UpdatedAt               time.Time                `gorm:"autoUpdateTime" json:"updated_at"`
+	ID                      uuid.UUID               `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	Name                    string                  `gorm:"type:varchar;not null" json:"name"`
+	Phone                   string                  `gorm:"type:varchar;unique;not null" json:"phone"`
+	Email                   string                  `gorm:"type:varchar;unique" json:"email"`
+	Password                string                  `gorm:"type:varchar;not null" json:"-"`
+	GoogleID                *string                 `gorm:"type:varchar;uniqueIndex" json:"google_id,omitempty"`
+	IsEmailVerified         bool                    `gorm:"default:false" json:"is_email_verified"`
+	IsPhoneVerified         bool                    `gorm:"default:false" json:"is_phone_verified"`
+	VerificationStatus      string                  `gorm:"type:varchar;default:'unverified';index" json:"verification_status"`
+	ProfilePhoto            string                  `gorm:"type:varchar" json:"profile_photo"`
+	Status                  string                  `gorm:"type:varchar;default:'active'" json:"status"`
+	Role                    Role                    `gorm:"type:varchar;not null;index" json:"role"`
+	PreferredPaymentMethod  string                  `gorm:"type:varchar;default:'COD'" json:"preferred_payment_method"`
+	NotificationPreferences NotificationPreferences `gorm:"type:jsonb;default:'{}'" json:"notification_preferences"`
+	CreatedAt               time.Time               `gorm:"autoCreateTime" json:"created_at"`
+	UpdatedAt               time.Time               `gorm:"autoUpdateTime" json:"updated_at"`
 
 	Addresses []Address       `gorm:"foreignKey:UserID" json:"addresses,omitempty"`
 	Documents []RiderDocument `gorm:"foreignKey:UserID" json:"documents,omitempty"`
@@ -89,9 +89,9 @@ type Address struct {
 	// UserRepository.ReplaceAddresses). `->` (read-only) + pointer: GORM must
 	// never write this via a normal Create/Save with the Go zero value — an
 	// empty string isn't valid geometry and Postgres rejects the insert.
-	Location    *string   `gorm:"->;type:geometry(POINT,4326)" json:"-"`
-	IsDefault   bool      `gorm:"default:false" json:"is_default"`
-	CreatedAt   time.Time `gorm:"autoCreateTime" json:"created_at"`
+	Location  *string   `gorm:"->;type:geometry(POINT,4326)" json:"-"`
+	IsDefault bool      `gorm:"default:false" json:"is_default"`
+	CreatedAt time.Time `gorm:"autoCreateTime" json:"created_at"`
 
 	User *User `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
@@ -117,8 +117,8 @@ type AdminAuditLog struct {
 
 // Known AdminAuditLog.Action values.
 const (
-	AuditActionReviewDocument  = "review_document"
-	AuditActionVerifyRider     = "verify_rider"
+	AuditActionReviewDocument   = "review_document"
+	AuditActionVerifyRider      = "verify_rider"
 	AuditActionUpdateUserStatus = "update_user_status"
-	AuditActionUpdateConfig    = "update_config"
+	AuditActionUpdateConfig     = "update_config"
 )

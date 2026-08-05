@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"instant_delivery_go/pkg/response"
 	sharedredis "instant_delivery_go/pkg/redis"
+	"instant_delivery_go/pkg/response"
 
 	"github.com/gin-gonic/gin"
 )

@@ -264,6 +264,15 @@ func (s *RiderService) SetOnlineStatus(userID string, online bool) error {
 	if user.VerificationStatus != "verified" {
 		return errors.New("only verified riders can go online")
 	}
+	if !online {
+		rider, err := s.riderRepo.GetRiderByUserID(userID)
+		if err == nil {
+			hasActive, _ := s.riderRepo.HasActiveOrders(rider.ID)
+			if hasActive {
+				return errors.New("cannot go offline while you have active orders")
+			}
+		}
+	}
 	if err := s.riderRepo.SetOnlineStatus(userID, online); err != nil {
 		return err
 	}

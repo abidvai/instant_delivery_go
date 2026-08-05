@@ -147,8 +147,21 @@ func (h *Hub) Unregister(client *Client) {
 	h.mu.Unlock()
 
 	if existed && client.role == "rider" {
-		if err := repository.NewRiderRepository(config.DB).SetOffline(client.userID); err != nil {
-			fmt.Printf("[WARN] Hub.Unregister: SetOffline error for rider %s: %v\n", client.userID, err)
+		riderRepo := repository.NewRiderRepository(config.DB)
+		rider, err := riderRepo.GetRiderByUserID(client.userID)
+		if err == nil {
+			hasActive, _ := riderRepo.HasActiveOrders(rider.ID)
+			if !hasActive {
+				if err := riderRepo.SetOffline(client.userID); err != nil {
+					fmt.Printf("[WARN] Hub.Unregister: SetOffline error for rider %s: %v\n", client.userID, err)
+				}
+			} else {
+				fmt.Printf("[INFO] Hub.Unregister: Rider %s disconnected but has active orders, keeping online\n", client.userID)
+			}
+		} else {
+			if err := riderRepo.SetOffline(client.userID); err != nil {
+				fmt.Printf("[WARN] Hub.Unregister: SetOffline error for rider %s: %v\n", client.userID, err)
+			}
 		}
 	}
 }

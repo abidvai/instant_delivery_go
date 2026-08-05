@@ -57,7 +57,7 @@ func (s *PaymentService) InitiatePayment(customerID, orderID string) (string, er
 	if order.CustomerID.String() != customerID {
 		return "", errors.New("access denied")
 	}
-	if order.PaymentMethod != "digital" {
+	if order.PaymentMethod != "SSLCOMMERZ" {
 		return "", errors.New("this order uses cash on delivery")
 	}
 	if order.Status == "CANCELLED" || order.Status == "EXPIRED" {

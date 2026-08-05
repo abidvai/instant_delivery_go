@@ -77,7 +77,19 @@ func (r *OrderRepository) UpdateOrderStatus(orderID string, status string) error
 	if result.RowsAffected == 0 {
 		return errors.New("order not found")
 	}
-	cache.Delete(orderCacheKey(orderID), orderClaimCacheKey(orderID))
+	cache.Delete(orderCacheKey(orderID))
+	return nil
+}
+
+// UpdatePaymentStatus changes the payment status of an order.
+func (r *OrderRepository) UpdatePaymentStatus(orderID string, paymentStatus string) error {
+	result := r.db.Model(&domain.Order{}).
+		Where("id = ?", orderID).
+		Update("payment_status", paymentStatus)
+	if result.Error != nil {
+		return result.Error
+	}
+	cache.Delete(orderCacheKey(orderID))
 	return nil
 }
 

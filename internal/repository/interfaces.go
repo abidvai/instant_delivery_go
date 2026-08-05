@@ -53,6 +53,7 @@ type OrderRepo interface {
 	CreateOrder(order *domain.Order) error
 	GetOrderByID(orderID string) (*domain.Order, error)
 	UpdateOrderStatus(orderID string, status string) error
+	UpdatePaymentStatus(orderID string, paymentStatus string) error
 	// ClaimOrderAtomic uses SELECT FOR UPDATE SKIP LOCKED — only one caller wins.
 	// The active-order count is checked against maxActiveOrders inside the same
 	// transaction (behind a per-rider advisory lock), so it's race-free.

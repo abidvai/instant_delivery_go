@@ -146,6 +146,11 @@ func (s *PaymentService) HandleIPN(tranID, valID, status string) error {
 		return fmt.Errorf("failed to update payment: %w", err)
 	}
 
+	// Update the order's payment status to paid so the rider app can unlock the OTP box
+	if err := s.orderRepo.UpdatePaymentStatus(payment.OrderID.String(), "paid"); err != nil {
+		fmt.Printf("[ERROR] HandleIPN: failed to update payment_status for order %s: %v\n", payment.OrderID, err)
+	}
+
 	// Credit rider wallet for digital payment (same logic as COD but triggered here).
 	s.creditRiderEarning(payment.OrderID)
 

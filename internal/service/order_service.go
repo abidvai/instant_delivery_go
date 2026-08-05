@@ -599,6 +599,10 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 	if order.Status != "PICKED_UP" {
 		return fmt.Errorf("order is in '%s' state; OTP verification is only valid for PICKED_UP orders", order.Status)
 	}
+	
+	if order.PaymentMethod == "SSLCOMMERZ" && order.PaymentStatus != "paid" {
+		return errors.New("Customer has not completed payment yet!")
+	}
 
 	riderUUID, err := uuid.Parse(riderUserID)
 	if err != nil {

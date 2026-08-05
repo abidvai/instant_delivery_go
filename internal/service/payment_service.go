@@ -49,7 +49,7 @@ func NewPaymentService(
 }
 
 // InitiatePayment creates a pending payment record and returns the SSLCommerz gateway URL.
-func (s *PaymentService) InitiatePayment(customerID, orderID string) (string, error) {
+func (s *PaymentService) InitiatePayment(customerID, orderID, dynamicBaseURL string) (string, error) {
 	oid, err := uuid.Parse(orderID)
 	if err != nil {
 		return "", errors.New("invalid order ID")
@@ -100,10 +100,10 @@ func (s *PaymentService) InitiatePayment(customerID, orderID string) (string, er
 	resp, err := s.ssl.InitPayment(sslcommerz.InitRequest{
 		TranID:        tranID,
 		Amount:        order.FinalPrice,
-		SuccessURL:    s.baseURL + "/api/payments/success",
-		FailURL:       s.baseURL + "/api/payments/fail",
-		CancelURL:     s.baseURL + "/api/payments/cancel",
-		IPNURL:        s.baseURL + "/api/payments/ipn",
+		SuccessURL:    dynamicBaseURL + "/api/payments/success",
+		FailURL:       dynamicBaseURL + "/api/payments/fail",
+		CancelURL:     dynamicBaseURL + "/api/payments/cancel",
+		IPNURL:        dynamicBaseURL + "/api/payments/ipn",
 		CustomerName:  customer.Name,
 		CustomerEmail: customer.Email,
 		CustomerPhone: customer.Phone,

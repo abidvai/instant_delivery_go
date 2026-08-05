@@ -32,7 +32,13 @@ func (h *PaymentHandler) InitiatePayment(c *gin.Context) {
 		return
 	}
 
-	gatewayURL, err := h.paymentService.InitiatePayment(customerID.(string), orderID)
+	scheme := "http"
+	if c.Request.TLS != nil || c.Request.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	dynamicBaseURL := scheme + "://" + c.Request.Host
+	gatewayURL, err := h.paymentService.InitiatePayment(customerID.(string), orderID, dynamicBaseURL)
+
 	if err != nil {
 		status := http.StatusBadRequest
 		if err.Error() == "order not found" {

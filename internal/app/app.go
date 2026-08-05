@@ -111,6 +111,7 @@ func New(db *gorm.DB, hub *ws.Hub) *App {
 	)
 	appBaseURL := os.Getenv("APP_BASE_URL")
 	a.paymentService = service.NewPaymentService(a.paymentRepo, a.earningRepo, a.orderRepo, a.userRepo, a.configRepo, sslClient, appBaseURL)
+	a.paymentService.SetOrderService(a.orderService)
 
 	// 3. Handlers
 	a.authHandler = userhandler.NewAuthHandler(a.authService)

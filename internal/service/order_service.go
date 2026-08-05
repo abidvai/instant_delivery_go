@@ -548,6 +548,10 @@ func (s *OrderService) GenerateDeliveryOTP(riderUserID string, orderID string) e
 		return fmt.Errorf("order is in '%s' state; OTP can only be generated for PICKED_UP orders", order.Status)
 	}
 
+	if order.PaymentMethod == "SSLCOMMERZ" && order.PaymentStatus != "paid" {
+		return errors.New("Customer has not completed payment yet! Please tell the customer to pay from their app before OTP can be generated.")
+	}
+
 	riderUUID, err := uuid.Parse(riderUserID)
 	if err != nil {
 		return errors.New("invalid rider ID")
@@ -599,7 +603,11 @@ func (s *OrderService) VerifyDeliveryOTP(riderUserID string, orderID string, sub
 	if order.Status != "PICKED_UP" {
 		return fmt.Errorf("order is in '%s' state; OTP verification is only valid for PICKED_UP orders", order.Status)
 	}
-	
+
+	if order.PaymentMethod == "SSLCOMMERZ" && order.PaymentStatus != "paid" {
+		return errors.New("Customer has not completed payment yet! Please tell the customer to pay from their app before OTP can be generated.")
+	}
+
 	if order.PaymentMethod == "SSLCOMMERZ" && order.PaymentStatus != "paid" {
 		return errors.New("Customer has not completed payment yet!")
 	}
@@ -1910,7 +1918,6 @@ func (s *OrderService) GetAvailableOrders(riderUserID string) ([]domain.Order, e
 	if err != nil {
 		return nil, errors.New("invalid rider ID")
 	}
-	
 
 	rider, err := s.orderRepo.GetRiderByUserID(riderUUID)
 	if err != nil || rider == nil {

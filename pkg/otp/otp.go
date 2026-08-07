@@ -64,6 +64,21 @@ func Generate(key string) (string, error) {
 	return code, nil
 }
 
+// Peek reads the current OTP stored under key without consuming it.
+// Returns ("", nil) if the key does not exist (OTP expired or never generated).
+// Safe to call on every poll tick — does not modify attempt counters.
+func Peek(key string) (string, error) {
+	ctx := context.Background()
+	code, err := rdb.Get(ctx, key).Result()
+	if err == redis.Nil {
+		return "", nil // not found — not an error
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to peek OTP: %w", err)
+	}
+	return code, nil
+}
+
 // Verify checks if the submitted code matches the OTP stored under key.
 // Returns true + deletes the key on match (one-time use).
 // Returns false (no error) on mismatch.

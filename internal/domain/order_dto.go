@@ -51,6 +51,7 @@ type OrderHistoryItemDTO struct {
 	ETADeliveryMinutes *int              `json:"eta_delivery_minutes,omitempty"`
 	Rider              *OrderRiderDTO    `json:"rider,omitempty"`
 	Customer           *OrderCustomerDTO `json:"customer,omitempty"`
+	DeliveryOtp        string            `json:"delivery_otp,omitempty"`
 }
 
 // OrderRiderDTO — populated in customer-facing responses when a rider is assigned.

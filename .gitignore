@@ -36,3 +36,4 @@ config/firebase_service_account.json
 # Test coverage
 coverage.out
 coverage.html
+main
